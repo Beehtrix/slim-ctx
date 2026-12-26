@@ -34,6 +34,22 @@ Remove it anytime:
 npx github:GreatJack12/slim-ctx uninstall
 ```
 
+### Use `slim-ctx` from any terminal folder (PowerShell, CMD, bash, zsh)
+
+Install globally once so you can run `slim-ctx` directly without `npx`:
+
+```bash
+npm install -g github:GreatJack12/slim-ctx
+```
+
+Then run it from anywhere:
+
+```bash
+slim-ctx -- pytest -v
+slim-ctx stats
+slim-ctx update
+```
+
 ## Or try it directly on a command
 
 Run this inside any project folder (Node.js 20+):

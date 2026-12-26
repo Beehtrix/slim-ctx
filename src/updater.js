@@ -73,6 +73,9 @@ export function getLocalVersionInfo({ pkgRoot = PACKAGE_ROOT } = {}) {
   } else if (normalized.includes('/_npx/')) {
     installMode = 'npx';
     sha = loadUpdateState().installedSha || null;
+  } else if (normalized.includes('/node_modules/slim-ctx')) {
+    installMode = 'global';
+    sha = loadUpdateState().installedSha || null;
   } else {
     sha = loadUpdateState().installedSha || null;
   }
@@ -86,10 +89,31 @@ export function getLocalVersionInfo({ pkgRoot = PACKAGE_ROOT } = {}) {
   };
 }
 
+function isAncestor(pkgRoot, maybeAncestorSha, headSha) {
+  if (!pkgRoot || !maybeAncestorSha || !headSha) return false;
+  try {
+    execFileSync('git', ['merge-base', '--is-ancestor', maybeAncestorSha, headSha], {
+      cwd: pkgRoot,
+      stdio: 'ignore',
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function computeUpdateAvailable(localInfo, remoteSha) {
+  if (!remoteSha || !localInfo.sha || remoteSha === localInfo.sha) return false;
+  if (localInfo.installMode === 'git' && isAncestor(localInfo.pkgRoot, remoteSha, localInfo.sha)) {
+    return false;
+  }
+  return true;
+}
+
 export function getCachedUpdateInfo(localInfo = getLocalVersionInfo()) {
   const state = loadUpdateState();
   const remoteSha = typeof state.remoteSha === 'string' ? state.remoteSha : null;
-  const updateAvailable = Boolean(remoteSha && localInfo.sha && remoteSha !== localInfo.sha);
+  const updateAvailable = computeUpdateAvailable(localInfo, remoteSha);
   return {
     ok: Boolean(remoteSha),
     cached: true,
@@ -157,7 +181,7 @@ export async function checkForUpdate({
       saveUpdateState({ checkedAt, remoteSha, remoteMessage, remoteDate });
     }
 
-    const updateAvailable = Boolean(remoteSha && localInfo.sha && remoteSha !== localInfo.sha);
+    const updateAvailable = computeUpdateAvailable(localInfo, remoteSha);
     return {
       ok: Boolean(remoteSha),
       cached: false,
@@ -263,6 +287,33 @@ export async function performUpdate({
         ok: false,
         mode: 'git',
         message: `git pull failed: ${err.stderr?.toString().trim() || err.message}`,
+        remoteShortSha: check.remoteShortSha,
+      };
+    }
+  }
+
+  if (localInfo.installMode === 'global') {
+    try {
+      const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+      execFileSync(npmCmd, ['install', '-g', `github:${REPO}`], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        shell: process.platform === 'win32',
+      });
+      if (check.remoteSha) saveUpdateState({ installedSha: check.remoteSha });
+      return {
+        ok: true,
+        mode: 'global',
+        remoteSha: check.remoteSha,
+        remoteShortSha: check.remoteShortSha,
+        message: `Updated global slim-ctx install${check.remoteShortSha ? ` to ${check.remoteShortSha}` : ''}.`,
+        restartRequired: true,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        mode: 'global',
+        message: `Global update failed: ${err.stderr?.toString().trim() || err.message}`,
         remoteShortSha: check.remoteShortSha,
       };
     }
