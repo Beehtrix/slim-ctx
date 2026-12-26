@@ -26,6 +26,14 @@ const VSCODE_ENTRY = {
 };
 
 function isProjectDir(cwd) {
+  const normalized = resolve(cwd).toLowerCase().replace(/\\/g, '/');
+  if (
+    /^[a-z]:\/windows(\/|$)/.test(normalized) ||
+    normalized === '/' ||
+    /^\/(bin|sbin|usr|etc|var|system)(\/|$)/.test(normalized)
+  ) {
+    return false;
+  }
   return (
     existsSync(join(cwd, '.git')) ||
     existsSync(join(cwd, 'package.json')) ||
