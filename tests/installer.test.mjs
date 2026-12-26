@@ -65,6 +65,24 @@ test('init refuses to overwrite invalid JSON config', () => {
   }
 });
 
+test('init detects Gemini CLI and Antigravity and skips project skill outside a project dir', () => {
+  const { home, cwd, cleanup } = makeEnv();
+  try {
+    mkdirSync(join(home, '.gemini', 'antigravity'), { recursive: true });
+    mkdirSync(join(home, '.gemini', 'config'), { recursive: true });
+    mkdirSync(join(cwd, '.claude'), { recursive: true }); // no .git or package.json
+
+    const res = runInstall({ envOpts: { home, cwd, platform: 'win32', env: { APPDATA: join(home, 'AppData') } } });
+    const ids = res.results.map((r) => r.id);
+    assert.ok(ids.includes('gemini'));
+    assert.ok(ids.includes('antigravity'));
+    assert.ok(ids.includes('agy-skill'));
+    assert.ok(!ids.includes('skill'), 'should not auto-write project skill outside a project folder');
+  } finally {
+    cleanup();
+  }
+});
+
 test('init installs project SKILL.md when requested', () => {
   const { home, cwd, cleanup } = makeEnv();
   try {

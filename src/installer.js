@@ -25,6 +25,15 @@ const VSCODE_ENTRY = {
   args: ['-y', 'github:GreatJack12/slim-ctx', '--mcp'],
 };
 
+function isProjectDir(cwd) {
+  return (
+    existsSync(join(cwd, '.git')) ||
+    existsSync(join(cwd, 'package.json')) ||
+    existsSync(join(cwd, 'pyproject.toml')) ||
+    existsSync(join(cwd, 'Cargo.toml'))
+  );
+}
+
 export function getToolTargets({ home = homedir(), platform = process.platform, env = process.env, cwd = process.cwd() } = {}) {
   const claudeDesktopPath =
     platform === 'win32'
@@ -32,6 +41,8 @@ export function getToolTargets({ home = homedir(), platform = process.platform, 
       : platform === 'darwin'
         ? join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
         : join(env.XDG_CONFIG_HOME || join(home, '.config'), 'Claude', 'claude_desktop_config.json');
+
+  const inProject = isProjectDir(cwd);
 
   return [
     {
@@ -62,11 +73,29 @@ export function getToolTargets({ home = homedir(), platform = process.platform, 
       entry: MCP_ENTRY,
     },
     {
+      id: 'gemini',
+      name: 'Gemini CLI',
+      kind: 'mcp',
+      configPath: join(home, '.gemini', 'settings.json'),
+      detectPath: join(home, '.gemini'),
+      rootKey: 'mcpServers',
+      entry: MCP_ENTRY,
+    },
+    {
+      id: 'antigravity',
+      name: 'Antigravity',
+      kind: 'mcp',
+      configPath: join(home, '.gemini', 'config', 'mcp_config.json'),
+      detectPath: join(home, '.gemini', 'antigravity'),
+      rootKey: 'mcpServers',
+      entry: MCP_ENTRY,
+    },
+    {
       id: 'vscode',
       name: 'VS Code (workspace)',
       kind: 'mcp',
       configPath: join(cwd, '.vscode', 'mcp.json'),
-      detectPath: join(cwd, '.vscode'),
+      detectPath: inProject ? join(cwd, '.vscode') : null,
       rootKey: 'servers',
       entry: VSCODE_ENTRY,
     },
@@ -84,7 +113,14 @@ export function getToolTargets({ home = homedir(), platform = process.platform, 
       name: 'Claude / Agent Skill (project)',
       kind: 'skill',
       configPath: join(cwd, '.claude', 'skills', 'slim-ctx', 'SKILL.md'),
-      detectPath: join(cwd, '.claude'),
+      detectPath: inProject ? join(cwd, '.claude') : null,
+    },
+    {
+      id: 'agy-skill',
+      name: 'Antigravity Global Skill',
+      kind: 'skill',
+      configPath: join(home, '.gemini', 'config', 'skills', 'slim-ctx', 'SKILL.md'),
+      detectPath: join(home, '.gemini', 'config'),
     },
   ];
 }
@@ -98,12 +134,22 @@ function readJsonOrEmpty(path) {
 
 function installTarget(target, { dryRun = false } = {}) {
   if (target.kind === 'skill') {
-    const src = join(PACKAGE_ROOT, 'SKILL.md');
-    const content = readFileSync(src, 'utf8');
-    if (dryRun) return { id: target.id, name: target.name, path: target.configPath, action: 'would-write' };
-    mkdirSync(dirname(target.configPath), { recursive: true });
-    writeFileSync(target.configPath, content, 'utf8');
-    return { id: target.id, name: target.name, path: target.configPath, action: 'installed' };
+    try {
+      const src = join(PACKAGE_ROOT, 'SKILL.md');
+      const content = readFileSync(src, 'utf8');
+      if (dryRun) return { id: target.id, name: target.name, path: target.configPath, action: 'would-write' };
+      mkdirSync(dirname(target.configPath), { recursive: true });
+      writeFileSync(target.configPath, content, 'utf8');
+      return { id: target.id, name: target.name, path: target.configPath, action: 'installed' };
+    } catch (err) {
+      return {
+        id: target.id,
+        name: target.name,
+        path: target.configPath,
+        action: 'error',
+        message: err.message,
+      };
+    }
   }
 
   let data;
@@ -143,14 +189,23 @@ function installTarget(target, { dryRun = false } = {}) {
     return { id: target.id, name: target.name, path: target.configPath, action: 'would-update' };
   }
 
-  mkdirSync(dirname(target.configPath), { recursive: true });
-  if (existsSync(target.configPath)) {
-    copyFileSync(target.configPath, `${target.configPath}.bak`);
+  try {
+    mkdirSync(dirname(target.configPath), { recursive: true });
+    if (existsSync(target.configPath)) {
+      copyFileSync(target.configPath, `${target.configPath}.bak`);
+    }
+    data[target.rootKey] = { ...section, 'slim-ctx': target.entry };
+    writeFileSync(target.configPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+    return { id: target.id, name: target.name, path: target.configPath, action: 'installed' };
+  } catch (err) {
+    return {
+      id: target.id,
+      name: target.name,
+      path: target.configPath,
+      action: 'error',
+      message: err.message,
+    };
   }
-
-  data[target.rootKey] = { ...section, 'slim-ctx': target.entry };
-  writeFileSync(target.configPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
-  return { id: target.id, name: target.name, path: target.configPath, action: 'installed' };
 }
 
 function uninstallTarget(target, { dryRun = false } = {}) {
@@ -184,7 +239,7 @@ export function runInstall({ targetIds = [], dryRun = false, envOpts = {} } = {}
   const selected =
     targetIds.length > 0
       ? all.filter((t) => targetIds.includes(t.id))
-      : all.filter((t) => existsSync(t.configPath) || existsSync(t.detectPath));
+      : all.filter((t) => t.detectPath && (existsSync(t.configPath) || existsSync(t.detectPath)));
 
   if (selected.length === 0) {
     return { detected: false, results: [] };

@@ -85,7 +85,7 @@ function printHelp() {
   slim-ctx --mcp                              Start zero-dep stdio MCP server
 
 Installer targets (--target):
-  claude-code, claude-desktop, cursor, vscode, windsurf, skill
+  claude-code, claude-desktop, cursor, gemini, antigravity, vscode, windsurf, skill, agy-skill
 
 Options:
   -f, --format <fmt>   auto | pytest | cargo-test | js-test | git-diff | git-log | build | json-lines | generic

@@ -8,7 +8,7 @@ When an AI coding agent (Claude Code, Cursor, Codex, Gemini) runs your tests, bu
 
 ## Install into your AI tool in 1 command
 
-Automatically detects **Claude Code**, **Claude Desktop**, **Cursor**, **VS Code**, and **Windsurf** on your machine and adds `slim-ctx` safely (creates a `.bak` backup first and keeps all your other servers):
+Automatically detects **Claude Code**, **Claude Desktop**, **Cursor**, **Gemini CLI**, **Antigravity**, **VS Code**, and **Windsurf** on your machine and adds `slim-ctx` safely (creates a `.bak` backup first and keeps all your other servers):
 
 ```bash
 npx github:GreatJack12/slim-ctx init
