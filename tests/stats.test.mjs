@@ -52,6 +52,8 @@ test('stats records aggregate counts without storing command text or secrets', (
     assert.equal(stats.totalSavedTokens, 1560);
     assert.equal(stats.byFormat.pytest.runs, 2);
     assert.equal(stats.byFormat['git-log'].savedTokens, 210);
+    assert.equal(stats.recentRuns.length, 3);
+    assert.equal(stats.recentRuns[0].format, 'git-log');
 
     const report = formatStatsReport(stats);
     assert.match(report, /3 runs/);

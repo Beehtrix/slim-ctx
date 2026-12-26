@@ -51,7 +51,21 @@ docker logs my-app --tail 500 | npx github:GreatJack12/slim-ctx
 
 # Check total tokens saved on this machine (local only, no telemetry)
 npx github:GreatJack12/slim-ctx stats
+
+# Open the local web dashboard (savings, recent runs, playground, update button)
+npx github:GreatJack12/slim-ctx ui
+
+# Check GitHub for updates and refresh your cached copy
+npx github:GreatJack12/slim-ctx update
 ```
+
+## Updating
+
+`npx` caches GitHub packages locally, so `slim-ctx` does **not** silently pull new remote code in the background. When you want the latest version:
+
+- Run `npx github:GreatJack12/slim-ctx update` (or click **Update now** in `slim-ctx ui`).
+- It checks `GreatJack12/slim-ctx` on GitHub and refreshes only `slim-ctx`'s own `_npx` cache folder (or runs `git pull --ff-only` if you cloned the repo).
+- Restart your AI app afterward so the running MCP server picks up the new version.
 
 ## Real savings (`npm run bench`)
 
@@ -96,6 +110,9 @@ npx github:GreatJack12/slim-ctx stats
 --json               Output structured JSON { format, output, stats, exitCode }
 --raw                Disable compression (pass output straight through)
 --reset              Reset saved local stats (with \`slim-ctx stats\`)
+--check              Only check for updates without refreshing cache
+--port <n>           Port for \`slim-ctx ui\` (default: 4173)
+--no-open            Do not auto-open the browser for \`slim-ctx ui\`
 --mcp                Start zero-dep stdio MCP server
 ```
 </details>

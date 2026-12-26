@@ -11,6 +11,8 @@ export function getStatsPath() {
   return process.env.SLIM_CTX_STATS_PATH || join(homedir(), '.slim-ctx', 'stats.json');
 }
 
+const MAX_RECENT_RUNS = 25;
+
 function emptyStats() {
   return {
     version: 1,
@@ -19,6 +21,7 @@ function emptyStats() {
     totalSlimTokens: 0,
     totalSavedTokens: 0,
     byFormat: {},
+    recentRuns: [],
     updatedAt: null,
   };
 }
@@ -36,6 +39,7 @@ export function loadStats() {
       totalSlimTokens: Number(parsed.totalSlimTokens) || 0,
       totalSavedTokens: Number(parsed.totalSavedTokens) || 0,
       byFormat: parsed.byFormat && typeof parsed.byFormat === 'object' ? parsed.byFormat : {},
+      recentRuns: Array.isArray(parsed.recentRuns) ? parsed.recentRuns.slice(0, MAX_RECENT_RUNS) : [],
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
     };
   } catch {
@@ -52,12 +56,14 @@ export function recordRun(result) {
     const rawTokens = Math.max(0, Number(result.stats.rawTokens) || 0);
     const slimTokens = Math.max(0, Number(result.stats.slimTokens) || 0);
     const savedTokens = Math.max(0, rawTokens - slimTokens);
+    const savedPct = rawTokens > 0 ? Number(((savedTokens / rawTokens) * 100).toFixed(1)) : 0;
+    const now = new Date().toISOString();
 
     stats.totalRuns += 1;
     stats.totalRawTokens += rawTokens;
     stats.totalSlimTokens += slimTokens;
     stats.totalSavedTokens += savedTokens;
-    stats.updatedAt = new Date().toISOString();
+    stats.updatedAt = now;
 
     const prev = stats.byFormat[fmt] || { runs: 0, rawTokens: 0, slimTokens: 0, savedTokens: 0 };
     stats.byFormat[fmt] = {
@@ -66,6 +72,11 @@ export function recordRun(result) {
       slimTokens: prev.slimTokens + slimTokens,
       savedTokens: prev.savedTokens + savedTokens,
     };
+
+    stats.recentRuns.unshift({ ts: now, format: fmt, rawTokens, slimTokens, savedTokens, savedPct });
+    if (stats.recentRuns.length > MAX_RECENT_RUNS) {
+      stats.recentRuns.length = MAX_RECENT_RUNS;
+    }
 
     mkdirSync(dirname(statsPath), { recursive: true });
     writeFileSync(statsPath, JSON.stringify(stats, null, 2), 'utf8');
