@@ -41,8 +41,25 @@ export function detectFormat(text) {
   }
 
   if (
-    /^\s*(?:Downloading|Compiling|Installing|Installed|Updating|Packing|Unpacking)\s+/m.test(sample) ||
+    /^\s*=== RUN\s+\S+/m.test(sample) &&
+    (/^\s*--- (?:PASS|FAIL|SKIP):\s+\S+/m.test(sample) || /^(?:PASS|FAIL)\s*$/m.test(sample))
+  ) {
+    return 'go-test';
+  }
+
+  if (
     /error TS\d+:/m.test(sample) ||
+    /Found \d+ errors? in \d+ files?/m.test(sample) ||
+    (/^\s*\d+:\d+\s+(?:error|warning)\s+.+\s{2,}\S+/m.test(sample) &&
+      (/\b\d+ problems? \(\d+ errors?, \d+ warnings?\)/m.test(sample) || /^\s*[\\/A-Za-z0-9_.:-]+\.[cm]?[jt]sx?\s*$/m.test(sample))) ||
+    (/^\S+:\d+:\d+:\s+[A-Z]{1,4}\d{3,4}\b/m.test(sample)) ||
+    (/^[A-Z]{1,4}\d{3,4}\s+/m.test(sample) && /^--> .+:\d+:\d+/m.test(sample))
+  ) {
+    return 'lint';
+  }
+
+  if (
+    /^\s*(?:Downloading|Compiling|Installing|Installed|Updating|Packing|Unpacking)\s+/m.test(sample) ||
     /^\s*error\[E\d+\]:/m.test(sample)
   ) {
     return 'build';

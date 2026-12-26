@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { formatStatsReport, loadStats, recordRun, resetStats } from '../src/stats.js';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const BIN = resolve(ROOT, 'bin/slim-ctx.mjs');
+
+function withTempStats(fn) {
+  const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-stats-'));
+  const statsPath = join(dir, 'stats.json');
+  const prev = process.env.SLIM_CTX_STATS_PATH;
+  process.env.SLIM_CTX_STATS_PATH = statsPath;
+  try {
+    fn(statsPath);
+  } finally {
+    if (prev === undefined) delete process.env.SLIM_CTX_STATS_PATH;
+    else process.env.SLIM_CTX_STATS_PATH = prev;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('stats records aggregate counts without storing command text or secrets', () => {
+  withTempStats((statsPath) => {
+    assert.equal(loadStats().totalRuns, 0);
+    assert.match(formatStatsReport(loadStats()), /No slim-ctx runs recorded yet/);
+
+    assert.equal(
+      recordRun({ format: 'pytest', stats: { rawTokens: 1000, slimTokens: 100 } }),
+      true,
+    );
+    assert.equal(
+      recordRun({ format: 'pytest', stats: { rawTokens: 500, slimTokens: 50 } }),
+      true,
+    );
+    assert.equal(
+      recordRun({ format: 'git-log', stats: { rawTokens: 300, slimTokens: 90 } }),
+      true,
+    );
+
+    const rawFile = readFileSync(statsPath, 'utf8');
+    assert.doesNotMatch(rawFile, /command|secret|token_value/i);
+
+    const stats = loadStats();
+    assert.equal(stats.totalRuns, 3);
+    assert.equal(stats.totalRawTokens, 1800);
+    assert.equal(stats.totalSlimTokens, 240);
+    assert.equal(stats.totalSavedTokens, 1560);
+    assert.equal(stats.byFormat.pytest.runs, 2);
+    assert.equal(stats.byFormat['git-log'].savedTokens, 210);
+
+    const report = formatStatsReport(stats);
+    assert.match(report, /3 runs/);
+    assert.match(report, /1,560 saved, -86\.7%/);
+    assert.match(report, /pytest/);
+
+    assert.equal(resetStats(), true);
+    assert.equal(loadStats().totalRuns, 0);
+  });
+});
+
+test('CLI stats subcommand prints report, JSON, and supports --reset', () => {
+  withTempStats((statsPath) => {
+    const env = { ...process.env, SLIM_CTX_STATS_PATH: statsPath };
+    const sample = `${'info ok\n'.repeat(25)}ERROR: failed\n`;
+    execFileSync(process.execPath, [BIN, '--no-stats'], { input: sample, encoding: 'utf8', env });
+
+    const text = execFileSync(process.execPath, [BIN, 'stats'], { encoding: 'utf8', env });
+    assert.match(text, /slim-ctx local stats \(1 run\)/);
+
+    const json = JSON.parse(
+      execFileSync(process.execPath, [BIN, 'stats', '--json'], { encoding: 'utf8', env }),
+    );
+    assert.equal(json.totalRuns, 1);
+
+    execFileSync(process.execPath, [BIN, 'stats', '--reset'], { encoding: 'utf8', env });
+    const afterReset = JSON.parse(
+      execFileSync(process.execPath, [BIN, 'stats', '--json'], { encoding: 'utf8', env }),
+    );
+    assert.equal(afterReset.totalRuns, 0);
+  });
+});

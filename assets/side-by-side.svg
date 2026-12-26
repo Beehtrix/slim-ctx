@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="712" viewBox="0 0 1000 712" role="img" aria-label="Before and after comparison showing slim-ctx cutting noisy pytest output from 2,254 tokens to 201 tokens while keeping the failure">
-  <rect width="1000" height="712" rx="12" fill="#111113"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="780" viewBox="0 0 1000 780" role="img" aria-label="Before and after comparison showing slim-ctx cutting noisy pytest output from 2,254 tokens to 201 tokens while keeping the failure">
+  <rect width="1000" height="780" rx="12" fill="#111113"/>
 
   <!-- Top title row -->
   <text x="38" y="48" font-family="ui-sans-serif, system-ui, sans-serif" font-size="22" font-weight="600" fill="#fafafa">Cut boring test &amp; log noise before your AI reads it</text>
@@ -71,19 +71,29 @@
     <rect x="332" y="569" width="25" height="12" rx="3" fill="#22c55e"/>
     <text x="692" y="580" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">1,132 → 83 tok</text>
     <text x="962" y="580" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-92.7%</text>
-    <text x="38" y="612" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#e4e4e7">git log (30 commits)</text>
+    <text x="38" y="612" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#e4e4e7">go test (90 pass, 1 fail)</text>
     <rect x="332" y="601" width="340" height="12" rx="3" fill="#27272a"/>
-    <rect x="332" y="601" width="90" height="12" rx="3" fill="#22c55e"/>
-    <text x="692" y="612" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">1,820 → 480 tok</text>
-    <text x="962" y="612" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-73.6%</text>
-    <text x="38" y="644" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#e4e4e7">git diff (1 hunk, wide context)</text>
+    <rect x="332" y="601" width="10" height="12" rx="3" fill="#22c55e"/>
+    <text x="692" y="612" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">1,658 → 50 tok</text>
+    <text x="962" y="612" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-97.0%</text>
+    <text x="38" y="644" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#e4e4e7">git log (30 commits)</text>
     <rect x="332" y="633" width="340" height="12" rx="3" fill="#27272a"/>
-    <rect x="332" y="633" width="68" height="12" rx="3" fill="#22c55e"/>
-    <text x="692" y="644" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">626 → 125 tok</text>
-    <text x="962" y="644" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-80.0%</text>
-    <text x="38" y="676" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#e4e4e7">NDJSON logs (180 info, 1 warn, 1 err)</text>
+    <rect x="332" y="633" width="90" height="12" rx="3" fill="#22c55e"/>
+    <text x="692" y="644" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">1,820 → 480 tok</text>
+    <text x="962" y="644" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-73.6%</text>
+    <text x="38" y="676" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#e4e4e7">git diff (1 hunk, wide context)</text>
     <rect x="332" y="665" width="340" height="12" rx="3" fill="#27272a"/>
-    <rect x="332" y="665" width="5" height="12" rx="3" fill="#22c55e"/>
-    <text x="692" y="676" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">2,736 → 35 tok</text>
-    <text x="962" y="676" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-98.7%</text>
+    <rect x="332" y="665" width="68" height="12" rx="3" fill="#22c55e"/>
+    <text x="692" y="676" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">626 → 125 tok</text>
+    <text x="962" y="676" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-80.0%</text>
+    <text x="38" y="708" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#e4e4e7">eslint (45 clean, 2 issues)</text>
+    <rect x="332" y="697" width="340" height="12" rx="3" fill="#27272a"/>
+    <rect x="332" y="697" width="51" height="12" rx="3" fill="#22c55e"/>
+    <text x="692" y="708" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">463 → 70 tok</text>
+    <text x="962" y="708" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-84.9%</text>
+    <text x="38" y="740" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#e4e4e7">NDJSON logs (180 info, 1 warn, 1 err)</text>
+    <rect x="332" y="729" width="340" height="12" rx="3" fill="#27272a"/>
+    <rect x="332" y="729" width="5" height="12" rx="3" fill="#22c55e"/>
+    <text x="692" y="740" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">2,736 → 35 tok</text>
+    <text x="962" y="740" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-98.7%</text>
 </svg>

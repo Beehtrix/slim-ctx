@@ -6,6 +6,9 @@
 import readline from 'node:readline';
 import { compressOutput, formatStatsLine } from './compressor.js';
 import { runCommand } from './runner.js';
+import { recordRun } from './stats.js';
+
+const FORMATS = ['auto', 'pytest', 'cargo-test', 'js-test', 'go-test', 'lint', 'git-diff', 'git-log', 'build', 'json-lines', 'generic'];
 
 const TOOLS = [
   {
@@ -19,7 +22,7 @@ const TOOLS = [
         cwd: { type: 'string', description: 'Optional working directory.' },
         format: {
           type: 'string',
-          enum: ['auto', 'pytest', 'cargo-test', 'js-test', 'git-diff', 'git-log', 'build', 'json-lines', 'generic'],
+          enum: FORMATS,
           description: 'Optional output format override (defaults to auto).',
         },
         maxLines: { type: 'number', description: 'Soft cap for generic fallback compression (default 120).' },
@@ -36,7 +39,7 @@ const TOOLS = [
         text: { type: 'string', description: 'Raw text or log output to compress.' },
         format: {
           type: 'string',
-          enum: ['auto', 'pytest', 'cargo-test', 'js-test', 'git-diff', 'git-log', 'build', 'json-lines', 'generic'],
+          enum: FORMATS,
         },
         maxLines: { type: 'number' },
       },
@@ -87,6 +90,7 @@ export async function handleRpcMessage(msg) {
       }
       const run = await runCommand([args.command], { cwd: args.cwd });
       const res = compressOutput(run.output, { format: args.format, maxLines: args.maxLines });
+      recordRun(res);
       return {
         jsonrpc: '2.0',
         id,
@@ -99,6 +103,7 @@ export async function handleRpcMessage(msg) {
 
     if (name === 'compress_text') {
       const res = compressOutput(String(args.text ?? ''), { format: args.format, maxLines: args.maxLines });
+      recordRun(res);
       return {
         jsonrpc: '2.0',
         id,

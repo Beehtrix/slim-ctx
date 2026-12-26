@@ -3,12 +3,14 @@ import { compressOutput, formatStatsLine } from '../src/compressor.js';
 import { runCommand } from '../src/runner.js';
 import { startMcpServer } from '../src/mcp.js';
 import { runInstall, runUninstall } from '../src/installer.js';
+import { formatStatsReport, loadStats, recordRun, resetStats } from '../src/stats.js';
 
 function parseArgs(argv) {
   const opts = {
     subcommand: null,
     targets: [],
     dryRun: false,
+    reset: false,
     format: 'auto',
     maxLines: 120,
     contextLines: 2,
@@ -27,7 +29,7 @@ function parseArgs(argv) {
       opts.command.push(arg);
       continue;
     }
-    if (i === 0 && (arg === 'init' || arg === 'install' || arg === 'uninstall')) {
+    if (i === 0 && (arg === 'init' || arg === 'install' || arg === 'uninstall' || arg === 'stats')) {
       opts.subcommand = arg === 'install' ? 'init' : arg;
       continue;
     }
@@ -37,6 +39,8 @@ function parseArgs(argv) {
       opts.mcp = true;
     } else if (arg === '--dry-run') {
       opts.dryRun = true;
+    } else if (arg === '--reset') {
+      opts.reset = true;
     } else if ((arg === '--target' || arg === '-t') && argv[i + 1]) {
       opts.targets.push(...argv[i + 1].split(',').map((s) => s.trim()).filter(Boolean));
       i += 1;
@@ -80,6 +84,7 @@ function printHelp() {
   console.log(`Usage:
   slim-ctx init [--dry-run] [--target <ids>]  Auto-install into detected AI tools
   slim-ctx uninstall [--dry-run]              Remove slim-ctx from AI tool configs
+  slim-ctx stats [--json] [--reset]           Show local lifetime token savings
   slim-ctx [options] -- <command>             Run a command and compress its output
   <command> | slim-ctx [options]              Compress piped stdout/stderr
   slim-ctx --mcp                              Start zero-dep stdio MCP server
@@ -88,13 +93,14 @@ Installer targets (--target):
   claude-code, claude-desktop, cursor, gemini, antigravity, vscode, windsurf, skill, agy-skill
 
 Options:
-  -f, --format <fmt>   auto | pytest | cargo-test | js-test | git-diff | git-log | build | json-lines | generic
+  -f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | git-diff | git-log | build | json-lines | generic
   --max-lines <n>      Soft line cap for generic fallback (default: 120)
   --context <n>        Unchanged lines kept around git diff hunks (default: 2)
   --no-stats           Omit the token-savings header line
   --json               Output structured JSON { format, output, stats }
   --raw                Disable compression (pass output straight through)
   --dry-run            Preview config edits without writing files
+  --reset              Reset saved local stats (with \`slim-ctx stats\`)
   -h, --help           Show this help`);
 }
 
@@ -133,6 +139,17 @@ async function main() {
     process.exit(0);
   }
 
+  if (opts.subcommand === 'stats') {
+    if (opts.reset) {
+      resetStats();
+      console.log('Local slim-ctx stats reset.');
+      process.exit(0);
+    }
+    const stats = loadStats();
+    console.log(opts.json ? JSON.stringify(stats, null, 2) : formatStatsReport(stats));
+    process.exit(0);
+  }
+
   let rawOutput = '';
   let exitCode = null;
 
@@ -158,6 +175,7 @@ async function main() {
     maxLines: opts.maxLines,
     contextLines: opts.contextLines,
   });
+  recordRun(result);
 
   if (opts.json) {
     console.log(JSON.stringify({ ...result, exitCode }, null, 2));

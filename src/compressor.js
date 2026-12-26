@@ -329,6 +329,161 @@ function compressGitLog(lines) {
   return out;
 }
 
+function compressGoTest(lines) {
+  const out = [];
+  let passOmitted = 0;
+  let pendingLines = [];
+  let inFailure = false;
+
+  const flushPass = () => {
+    if (passOmitted > 0) {
+      out.push(`... (${passOmitted} passing tests omitted)`);
+      passOmitted = 0;
+    }
+  };
+
+  const flushPending = () => {
+    if (pendingLines.length > 0) {
+      flushPass();
+      out.push(...pendingLines);
+      pendingLines = [];
+    }
+  };
+
+  for (const line of lines) {
+    if (/^\s*===\s*(?:RUN|PAUSE|CONT)\s+/.test(line)) {
+      if (inFailure && pendingLines.length > 0) {
+        flushPending();
+      } else {
+        pendingLines = [];
+      }
+      inFailure = false;
+      continue;
+    }
+    if (/^\s*---\s*PASS:\s+/.test(line)) {
+      pendingLines = [];
+      inFailure = false;
+      passOmitted += 1;
+      continue;
+    }
+    if (/^\s*---\s*SKIP:\s+/.test(line)) {
+      pendingLines = [];
+      inFailure = false;
+      continue;
+    }
+    if (/^\s*---\s*FAIL:\s+/.test(line)) {
+      flushPending();
+      flushPass();
+      inFailure = true;
+      out.push(line);
+      continue;
+    }
+    if (/^(?:PASS|FAIL)\s*$/.test(line) || /^(?:ok|FAIL|\?)\s+\S+/.test(line)) {
+      if (inFailure) flushPending();
+      flushPass();
+      inFailure = false;
+      pendingLines = [];
+      out.push(line);
+      continue;
+    }
+    if (/^panic:/i.test(line) || /^goroutine \d+/i.test(line)) {
+      flushPending();
+      flushPass();
+      inFailure = true;
+      out.push(line);
+      continue;
+    }
+    if (inFailure) {
+      out.push(line);
+    } else if (line.trim().length > 0) {
+      // Go prints t.Log / t.Errorf lines above `--- FAIL:`. Buffer until verdict.
+      pendingLines.push(line);
+    }
+  }
+  if (inFailure) flushPending();
+  flushPass();
+  return out;
+}
+
+function compressLint(lines) {
+  const out = [];
+  let noiseOmitted = 0;
+  let pendingFile = null;
+  let fileHasIssue = false;
+
+  const flushNoise = () => {
+    if (noiseOmitted > 0) {
+      out.push(`... (${noiseOmitted} clean/progress lines omitted)`);
+      noiseOmitted = 0;
+    }
+  };
+
+  const isIssueLine = (line) =>
+    /error TS\d+:/i.test(line) ||
+    /^\s*\d+:\d+\s+(?:error|warning)\s+/i.test(line) ||
+    /^\S+:\d+:\d+:\s+[A-Z]{1,4}\d{3,4}\b/.test(line) ||
+    /^[A-Z]{1,4}\d{3,4}\s+/.test(line) ||
+    /^(?:-->|\s*\d*\s*\||help:|note:)/.test(line) ||
+    /^\s*Found \d+ errors?/i.test(line) ||
+    /^\s*[✖×]\s*\d+ problems?/i.test(line) ||
+    /^\s*Errors\s+Files\s*$/i.test(line) ||
+    /^\s*\d+\s+\S+\.[cm]?[jt]sx?:\d+/i.test(line) ||
+    ERROR_LINE_RE.test(line);
+
+  const isFileHeader = (line) =>
+    /^(?:[A-Za-z]:\\|\/|\.?[\\/]?[\w.-]+(?:[\\/][\w.-]+)*\.[A-Za-z0-9]{1,8})\s*$/.test(line.trim()) &&
+    !/\s{2,}/.test(line.trim());
+
+  const isCleanNoise = (line) =>
+    /^\s*(?:Checking|Linting|Scanning|Analyzing|Formatting|Processing|Passed|Skipping)\b/i.test(line) ||
+    /\(unchanged\)\s*$/i.test(line) ||
+    /\b\d+ms\s*$/.test(line) ||
+    /^\s*✓\s+/.test(line) ||
+    /^\s*All checks passed!?/i.test(line);
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      if (pendingFile && !fileHasIssue) {
+        pendingFile = null;
+      }
+      continue;
+    }
+    if (isCleanNoise(line)) {
+      if (pendingFile && !fileHasIssue) {
+        noiseOmitted += 1;
+        pendingFile = null;
+      }
+      noiseOmitted += 1;
+      continue;
+    }
+    if (isIssueLine(line)) {
+      flushNoise();
+      if (pendingFile && !fileHasIssue) {
+        out.push(pendingFile);
+        fileHasIssue = true;
+      }
+      out.push(line);
+      continue;
+    }
+    if (isFileHeader(line)) {
+      if (pendingFile && !fileHasIssue) {
+        noiseOmitted += 1;
+      }
+      pendingFile = line;
+      fileHasIssue = false;
+      continue;
+    }
+    flushNoise();
+    out.push(line);
+  }
+  if (pendingFile && !fileHasIssue) {
+    noiseOmitted += 1;
+  }
+  flushNoise();
+  return out;
+}
+
 function compressBuild(lines) {
   const out = [];
   let noiseOmitted = 0;
@@ -468,6 +623,12 @@ export function compressOutput(rawText, options = {}) {
     case 'git-log':
       resultLines = compressGitLog(rawLines);
       break;
+    case 'go-test':
+      resultLines = compressGoTest(rawLines);
+      break;
+    case 'lint':
+      resultLines = compressLint(rawLines);
+      break;
     case 'build':
       resultLines = compressBuild(rawLines);
       break;
@@ -516,5 +677,5 @@ export function compressOutput(rawText, options = {}) {
 export function formatStatsLine(result, exitCode = null) {
   const s = result.stats;
   const exit = exitCode === null ? '' : ` · exit ${exitCode}`;
-  return `[slim-ctx:${result.format}${exit}] ${s.rawTokens.toLocaleString()} -> ${s.slimTokens.toLocaleString()} tok (-${s.savedPct}%) · ${s.rawLines} -> ${s.slimLines} lines`;
+  return `[slim-ctx:${result.format}${exit}] ${s.rawTokens.toLocaleString()} -> ${s.slimTokens.toLocaleString()} tok (-${s.savedPct.toFixed(1)}%) · ${s.rawLines} -> ${s.slimLines} lines`;
 }

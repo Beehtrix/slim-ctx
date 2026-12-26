@@ -111,12 +111,40 @@ export function buildFixtures() {
     JSON.stringify({ level: 'warn', msg: 'retrying upstream webhook', attempt: 2 }),
   ].join('\n');
 
+  // 7. go test -v output with 90 passing tests and 1 failure
+  const goPassed = Array.from({ length: 90 }, (_, i) => [
+    `=== RUN   TestServiceHandler_${i}`,
+    `--- PASS: TestServiceHandler_${i} (0.00s)`,
+  ]).flat();
+  const goTest = [
+    ...goPassed.slice(0, 88),
+    '=== RUN   TestTokenRefreshExpired',
+    '    token_test.go:64: expected status 401, got 200',
+    '--- FAIL: TestTokenRefreshExpired (0.01s)',
+    ...goPassed.slice(88),
+    'FAIL',
+    'FAIL\tgithub.com/example/api/auth\t0.142s',
+  ].join('\n');
+
+  // 8. ESLint / lint output with many clean checked files and 2 real errors
+  const cleanFiles = Array.from({ length: 45 }, (_, i) => `Checking src/components/panel_${i}.ts`);
+  const lintOut = [
+    ...cleanFiles,
+    'src/api/client.ts',
+    '  42:13  error    Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any',
+    '  87:5   warning  Unused variable "legacyToken"              @typescript-eslint/no-unused-vars',
+    '',
+    '✖ 2 problems (1 error, 1 warning)',
+  ].join('\n');
+
   return [
     { name: 'pytest (120 pass, 1 fail)', raw: pytest },
     { name: 'cargo test (55 build, 140 pass, 1 fail)', raw: cargoTest },
     { name: 'vitest (80 pass, 1 fail)', raw: jsTest },
+    { name: 'go test (90 pass, 1 fail)', raw: goTest },
     { name: 'git log (30 commits)', raw: gitLog },
     { name: 'git diff (1 hunk, wide context)', raw: diffLines },
+    { name: 'eslint (45 clean, 2 issues)', raw: lintOut },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
   ];
 }
@@ -199,8 +227,9 @@ function renderSideBySideSvg(pytestResult, _rawPytest, allResults) {
     })
     .join('');
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="712" viewBox="0 0 1000 712" role="img" aria-label="Before and after comparison showing slim-ctx cutting noisy pytest output from 2,254 tokens to 201 tokens while keeping the failure">
-  <rect width="1000" height="712" rx="12" fill="#111113"/>
+  const svgHeight = 524 + allResults.length * 32;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="${svgHeight}" viewBox="0 0 1000 ${svgHeight}" role="img" aria-label="Before and after comparison showing slim-ctx cutting noisy pytest output from 2,254 tokens to 201 tokens while keeping the failure">
+  <rect width="1000" height="${svgHeight}" rx="12" fill="#111113"/>
 
   <!-- Top title row -->
   <text x="38" y="48" font-family="ui-sans-serif, system-ui, sans-serif" font-size="22" font-weight="600" fill="#fafafa">Cut boring test &amp; log noise before your AI reads it</text>
@@ -253,7 +282,7 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
   console.log('| :--- | ---: | ---: | ---: | :--- |');
   for (const r of results) {
     console.log(
-      `| ${r.name} | ${r.stats.rawTokens.toLocaleString()} | ${r.stats.slimTokens.toLocaleString()} | **-${r.stats.savedPct}%** | ${r.stats.rawLines} -> ${r.stats.slimLines} |`,
+      `| ${r.name} | ${r.stats.rawTokens.toLocaleString()} | ${r.stats.slimTokens.toLocaleString()} | **-${r.stats.savedPct.toFixed(1)}%** | ${r.stats.rawLines} -> ${r.stats.slimLines} |`,
     );
   }
 

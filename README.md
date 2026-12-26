@@ -40,13 +40,17 @@ Run this inside any project folder (Node.js 20+):
 npx github:GreatJack12/slim-ctx -- npm test
 ```
 
-Works with `pytest`, `cargo test`, `vitest`, `jest`, `node --test`, `git log`, `git diff`, build logs, and JSON logs. If you ever want the full unfiltered output back, add `--raw`.
+Works with `pytest`, `cargo test`, `vitest`, `jest`, `node --test`, `go test`, `tsc`, `eslint`, `ruff`, `git log`, `git diff`, build logs, and JSON logs. If you ever want the full unfiltered output back, add `--raw`.
 
 ```bash
 # More examples
 npx github:GreatJack12/slim-ctx -- pytest -v
+npx github:GreatJack12/slim-ctx -- go test -v ./...
 npx github:GreatJack12/slim-ctx -- git log -n 30
 docker logs my-app --tail 500 | npx github:GreatJack12/slim-ctx
+
+# Check total tokens saved on this machine (local only, no telemetry)
+npx github:GreatJack12/slim-ctx stats
 ```
 
 ## Real savings (`npm run bench`)
@@ -56,11 +60,13 @@ docker logs my-app --tail 500 | npx github:GreatJack12/slim-ctx
 | pytest (120 pass, 1 fail) | 2,254 | 201 | **-91.1%** | 135 → 14 |
 | cargo test (55 build, 140 pass, 1 fail) | 1,812 | 155 | **-91.4%** | 210 → 17 |
 | vitest (80 pass, 1 fail) | 1,132 | 83 | **-92.7%** | 89 → 10 |
+| go test (90 pass, 1 fail) | 1,658 | 50 | **-97.0%** | 185 → 6 |
 | git log (30 commits) | 1,820 | 480 | **-73.6%** | 240 → 30 |
 | git diff (1 hunk, wide context) | 626 | 125 | **-80.0%** | 64 → 13 |
+| eslint (45 clean, 2 issues) | 463 | 70 | **-84.9%** | 50 → 5 |
 | NDJSON logs (180 info, 1 warn, 1 err) | 2,736 | 35 | **-98.7%** | 182 → 4 |
 
-*(Live check on `slim-ctx`'s own 9-test `npm test` run: `207 → 42 tokens (-79.7%)`, exit code `0` preserved.)*
+*(Live check on `slim-ctx`'s own 17-test `npm test` run via MCP: `374 → 43 tokens (-88.5%)`, exit code `0` preserved.)*
 
 ## Connect it to your AI tool
 
@@ -83,12 +89,13 @@ docker logs my-app --tail 500 | npx github:GreatJack12/slim-ctx
 <summary>All CLI options</summary>
 
 ```text
--f, --format <fmt>   auto | pytest | cargo-test | js-test | git-diff | git-log | build | json-lines | generic
+-f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | git-diff | git-log | build | json-lines | generic
 --max-lines <n>      Soft line cap for generic fallback (default: 120)
 --context <n>        Unchanged lines kept around git diff hunks (default: 2)
 --no-stats           Omit the token-savings header line
 --json               Output structured JSON { format, output, stats, exitCode }
 --raw                Disable compression (pass output straight through)
+--reset              Reset saved local stats (with \`slim-ctx stats\`)
 --mcp                Start zero-dep stdio MCP server
 ```
 </details>

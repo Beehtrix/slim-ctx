@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { resolve, dirname } from 'node:path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanTerminalText, compressOutput } from '../src/compressor.js';
 import { handleRpcMessage } from '../src/mcp.js';
@@ -74,33 +76,98 @@ test('compresses NDJSON logs while preserving warn and error lines', () => {
   assert.match(res.output, /retrying upstream webhook/);
 });
 
+test('compresses go test output while keeping failure details and package summary', () => {
+  const f = buildFixtures().find((x) => x.name.startsWith('go test'));
+  const res = compressOutput(f.raw);
+  assert.equal(res.format, 'go-test');
+  assert.ok(res.stats.savedPct > 75, `expected >75% saved, got ${res.stats.savedPct}%`);
+  assert.match(res.output, /TestTokenRefreshExpired/);
+  assert.match(res.output, /token_test\.go:64: expected status 401, got 200/);
+  assert.match(res.output, /FAIL\tgithub\.com\/example\/api\/auth/);
+  assert.doesNotMatch(res.output, /TestServiceHandler_40/);
+});
+
+test('compresses tsc, eslint, and ruff lint output while keeping every diagnostic', () => {
+  const tsc = [
+    'Checking tsconfig.json',
+    'src/auth.ts(18,5): error TS2322: Type "string" is not assignable to type "number".',
+    'src/api.ts(42,10): error TS2345: Argument of type "null" is not assignable.',
+    '',
+    'Found 2 errors in 2 files.',
+  ].join('\n');
+  const tscRes = compressOutput(tsc);
+  assert.equal(tscRes.format, 'lint');
+  assert.match(tscRes.output, /error TS2322/);
+  assert.match(tscRes.output, /error TS2345/);
+  assert.match(tscRes.output, /Found 2 errors in 2 files/);
+
+  const eslint = buildFixtures().find((x) => x.name.startsWith('eslint'));
+  const eslintRes = compressOutput(eslint.raw);
+  assert.equal(eslintRes.format, 'lint');
+  assert.ok(eslintRes.stats.savedPct > 55, `expected >55% saved, got ${eslintRes.stats.savedPct}%`);
+  assert.match(eslintRes.output, /src\/api\/client\.ts/);
+  assert.match(eslintRes.output, /@typescript-eslint\/no-explicit-any/);
+  assert.match(eslintRes.output, /✖ 2 problems/);
+  assert.doesNotMatch(eslintRes.output, /panel_10\.ts/);
+
+  const ruff = [
+    'Checking src/',
+    'src/app.py:12:1: F401 `os` imported but unused',
+    'src/app.py:29:5: E501 Line too long (104 > 88)',
+    'Found 2 errors.',
+  ].join('\n');
+  const ruffRes = compressOutput(ruff);
+  assert.equal(ruffRes.format, 'lint');
+  assert.match(ruffRes.output, /F401/);
+  assert.match(ruffRes.output, /E501/);
+  assert.match(ruffRes.output, /Found 2 errors\./);
+});
+
 test('CLI preserves piped compression and JSON output', () => {
-  const sample = Array.from({ length: 40 }, () => 'info ok').join('\n') + '\nERROR: boom at app.js:9\n';
-  const out = execFileSync(process.execPath, [BIN, '--json'], { input: sample, encoding: 'utf8' });
-  const parsed = JSON.parse(out);
-  assert.match(parsed.output, /ERROR: boom at app\.js:9/);
-  assert.match(parsed.output, /repeated 39 more times/);
+  const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-cli-'));
+  try {
+    const sample = Array.from({ length: 40 }, () => 'info ok').join('\n') + '\nERROR: boom at app.js:9\n';
+    const out = execFileSync(process.execPath, [BIN, '--json'], {
+      input: sample,
+      encoding: 'utf8',
+      env: { ...process.env, SLIM_CTX_STATS_PATH: join(dir, 'stats.json') },
+    });
+    const parsed = JSON.parse(out);
+    assert.match(parsed.output, /ERROR: boom at app\.js:9/);
+    assert.match(parsed.output, /repeated 39 more times/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('MCP server responds to initialize, tools/list, and compress_text', async () => {
-  const init = await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
-  assert.equal(init.result.serverInfo.name, 'slim-ctx');
+  const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-mcp-'));
+  const prev = process.env.SLIM_CTX_STATS_PATH;
+  process.env.SLIM_CTX_STATS_PATH = join(dir, 'stats.json');
+  try {
+    const init = await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+    assert.equal(init.result.serverInfo.name, 'slim-ctx');
 
-  const list = await handleRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-  assert.deepEqual(
-    list.result.tools.map((t) => t.name),
-    ['run_slim', 'compress_text'],
-  );
+    const list = await handleRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+    assert.deepEqual(
+      list.result.tools.map((t) => t.name),
+      ['run_slim', 'compress_text'],
+    );
 
-  const call = await handleRpcMessage({
-    jsonrpc: '2.0',
-    id: 3,
-    method: 'tools/call',
-    params: {
-      name: 'compress_text',
-      arguments: { text: `${'ok\n'.repeat(30)}ERROR: failed at main.py:12` },
-    },
-  });
-  assert.match(call.result.content[0].text, /ERROR: failed at main\.py:12/);
-  assert.match(call.result.content[0].text, /repeated 29 more times/);
+    const call = await handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: {
+        name: 'compress_text',
+        arguments: { text: `${'ok\n'.repeat(30)}ERROR: failed at main.py:12` },
+      },
+    });
+    assert.match(call.result.content[0].text, /ERROR: failed at main\.py:12/);
+    assert.match(call.result.content[0].text, /repeated 29 more times/);
+  } finally {
+    if (prev === undefined) delete process.env.SLIM_CTX_STATS_PATH;
+    else process.env.SLIM_CTX_STATS_PATH = prev;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
