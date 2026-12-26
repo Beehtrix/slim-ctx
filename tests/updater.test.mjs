@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createDashboardServer } from '../src/dashboard.js';
-import { loadStats, recordRun } from '../src/stats.js';
+import { compressOutput } from '../src/compressor.js';
 import { checkForUpdate, findSlimCtxNpxDirs, performUpdate } from '../src/updater.js';
 
 function withTempEnv(fn) {
@@ -67,12 +66,10 @@ test('checkForUpdate detects update, caches result, and performUpdate clears onl
     assert.equal(first.remoteShortSha, 'abcdef1');
     assert.equal(fetches, 1);
 
-    // Cached second call avoids network hit
     const cached = await checkForUpdate({ force: false, fetchImpl: fakeFetch, pkgRoot: fakePkgRoot });
     assert.equal(cached.cached, true);
     assert.equal(fetches, 1);
 
-    // performUpdate removes hash1 (slim-ctx) and leaves hash2 (other) intact
     const upd = await performUpdate({
       fetchImpl: fakeFetch,
       npxRoot: join(root, '_npx'),
@@ -85,62 +82,14 @@ test('checkForUpdate detects update, caches result, and performUpdate clears onl
     assert.equal(existsSync(join(root, '_npx', 'hash2')), true);
   }));
 
-test('dashboard server enforces CSRF token and handles state, compress, update, and reset APIs', () =>
-  withTempEnv(async () => {
-    recordRun({ format: 'pytest', stats: { rawTokens: 500, slimTokens: 60 } });
-    const { server, csrfToken } = createDashboardServer({
-      updateChecker: async () => ({
-        ok: true,
-        localVersion: '1.0.0',
-        localShortSha: '1111111',
-        remoteShortSha: '2222222',
-        remoteMessage: 'fix: test update',
-        updateAvailable: true,
-      }),
-      updater: async () => ({ ok: true, mode: 'npx', message: 'Updated!' }),
-    });
-
-    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const { port } = server.address();
-    const base = `http://127.0.0.1:${port}`;
-    try {
-      const htmlRes = await fetch(`${base}/`);
-      assert.equal(htmlRes.status, 200);
-      const html = await htmlRes.text();
-      assert.match(html, /slim-ctx/);
-
-      const stateRes = await fetch(`${base}/api/state`);
-      const state = await stateRes.json();
-      assert.equal(state.stats.totalRuns, 1);
-      assert.equal(state.stats.recentRuns.length, 1);
-
-      // POST without CSRF token must be rejected
-      const blocked = await fetch(`${base}/api/reset`, { method: 'POST' });
-      assert.equal(blocked.status, 403);
-
-      // Live compress preview does NOT mutate saved stats
-      const pgRes = await fetch(`${base}/api/compress`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Slim-Ctx-Token': csrfToken },
-        body: JSON.stringify({ text: `${'ok\n'.repeat(25)}ERROR: boom` }),
-      });
-      const pg = await pgRes.json();
-      assert.match(pg.output, /ERROR: boom/);
-      assert.equal(loadStats().totalRuns, 1);
-
-      const chk = await (
-        await fetch(`${base}/api/update/check`, { method: 'POST', headers: { 'X-Slim-Ctx-Token': csrfToken } })
-      ).json();
-      assert.equal(chk.updateAvailable, true);
-
-      const upd = await (
-        await fetch(`${base}/api/update`, { method: 'POST', headers: { 'X-Slim-Ctx-Token': csrfToken } })
-      ).json();
-      assert.equal(upd.ok, true);
-
-      await fetch(`${base}/api/reset`, { method: 'POST', headers: { 'X-Slim-Ctx-Token': csrfToken } });
-      assert.equal(loadStats().totalRuns, 0);
-    } finally {
-      server.close();
-    }
-  }));
+test('compressOutput works without Node Buffer global (browser-safe)', () => {
+  const savedBuffer = globalThis.Buffer;
+  try {
+    Object.defineProperty(globalThis, 'Buffer', { value: undefined, configurable: true, writable: true });
+    const res = compressOutput(`${'info ok\n'.repeat(20)}ERROR: boom`);
+    assert.match(res.output, /ERROR: boom/);
+    assert.ok(res.stats.rawBytes > res.stats.slimBytes);
+  } finally {
+    Object.defineProperty(globalThis, 'Buffer', { value: savedBuffer, configurable: true, writable: true });
+  }
+});

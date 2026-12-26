@@ -97,6 +97,11 @@ export function resetStats() {
   }
 }
 
+function makeBar(ratio, width = 14) {
+  const filled = Math.max(0, Math.min(width, Math.round(ratio * width)));
+  return `${'█'.repeat(filled)}${'░'.repeat(width - filled)}`;
+}
+
 export function formatStatsReport(stats) {
   if (!stats || stats.totalRuns === 0) {
     return 'No slim-ctx runs recorded yet. Run a command with `slim-ctx -- <cmd>` to start tracking local token savings.';
@@ -105,21 +110,25 @@ export function formatStatsReport(stats) {
     stats.totalRawTokens > 0
       ? ((stats.totalSavedTokens / stats.totalRawTokens) * 100).toFixed(1)
       : '0.0';
+  const estSaved = (stats.totalSavedTokens / 1_000_000) * 3;
+  const estLabel = estSaved > 0 && estSaved < 0.01 ? '<$0.01' : `$${estSaved.toFixed(2)}`;
 
   const lines = [
     `slim-ctx local stats (${stats.totalRuns.toLocaleString()} ${stats.totalRuns === 1 ? 'run' : 'runs'})`,
-    `Tokens: ${stats.totalRawTokens.toLocaleString()} -> ${stats.totalSlimTokens.toLocaleString()} (${stats.totalSavedTokens.toLocaleString()} saved, -${avgPct}%)`,
+    `Tokens: ${stats.totalRawTokens.toLocaleString()} -> ${stats.totalSlimTokens.toLocaleString()} (${stats.totalSavedTokens.toLocaleString()} saved, -${avgPct}%, est. ${estLabel} @ $3/1M)`,
     `File:   ${getStatsPath()}`,
     '',
-    'Format       Runs      Raw tok     Slim tok      Saved',
-    '----------  -----  -----------  -----------  ---------',
+    'Format      Share           Runs      Raw tok     Slim tok      Saved',
+    '----------  --------------  ----  -----------  -----------  ---------',
   ];
 
   const entries = Object.entries(stats.byFormat).sort((a, b) => b[1].savedTokens - a[1].savedTokens);
+  const maxSaved = Math.max(1, ...entries.map(([, s]) => s.savedTokens));
   for (const [fmt, s] of entries) {
     const pct = s.rawTokens > 0 ? ((s.savedTokens / s.rawTokens) * 100).toFixed(1) : '0.0';
+    const bar = makeBar(s.savedTokens / maxSaved, 14);
     lines.push(
-      `${fmt.padEnd(10)}  ${String(s.runs).padStart(5)}  ${s.rawTokens.toLocaleString().padStart(11)}  ${s.slimTokens.toLocaleString().padStart(11)}  ${`-${pct}%`.padStart(9)}`,
+      `${fmt.padEnd(10)}  ${bar}  ${String(s.runs).padStart(4)}  ${s.rawTokens.toLocaleString().padStart(11)}  ${s.slimTokens.toLocaleString().padStart(11)}  ${`-${pct}%`.padStart(9)}`,
     );
   }
   return lines.join('\n');

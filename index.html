@@ -1,0 +1,677 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>slim-ctx — cut noisy test &amp; log output before your AI reads it</title>
+<meta name="description" content="Try slim-ctx live in your browser. Zero-dependency command output compressor for AI coding agents — keeps every error, path, line number, and summary." />
+<style>
+  :root {
+    --bg: #111113;
+    --surface: #18181b;
+    --surface-2: #202024;
+    --line: #2a2a30;
+    --fg: #fafafa;
+    --muted: #a1a1aa;
+    --dim: #71717a;
+    --green: #4ade80;
+    --green-fill: #22c55e;
+    --green-bg: #12261b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--green); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap {
+    max-width: 1020px;
+    margin: 0 auto;
+    padding: 28px 20px 64px;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .brand h1 {
+    margin: 0;
+    font-family: var(--mono);
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--green);
+    letter-spacing: -0.02em;
+  }
+  .brand span {
+    font-size: 12px;
+    color: var(--dim);
+    font-family: var(--mono);
+  }
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 13px;
+  }
+  .hero {
+    margin-top: 26px;
+  }
+  .hero h2 {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 650;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+  }
+  .hero p {
+    margin: 8px 0 0;
+    color: var(--muted);
+    font-size: 15px;
+    max-width: 680px;
+  }
+  .install-row {
+    margin-top: 18px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .cmd-box {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 12px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--fg);
+  }
+  .cmd-box .prompt { color: var(--dim); user-select: none; }
+  button, select {
+    font-family: var(--sans);
+    font-size: 12.5px;
+    color: var(--fg);
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 6px 11px;
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  button:hover, select:hover { border-color: #52525b; background: #27272c; }
+  button.primary {
+    background: var(--green-bg);
+    border-color: #166534;
+    color: var(--green);
+    font-weight: 600;
+  }
+  button.primary:hover { background: #173324; border-color: var(--green-fill); }
+  button.active {
+    background: var(--green-bg);
+    border-color: var(--green-fill);
+    color: var(--green);
+  }
+  section {
+    margin-top: 24px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .sec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+    background: #1c1c20;
+    flex-wrap: wrap;
+  }
+  .sec-head h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .samples {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .samples button {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    padding: 4px 9px;
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    padding: 14px 16px;
+  }
+  .col-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .col-label .badge-raw { color: #f87171; font-weight: 600; }
+  .col-label .badge-slim { color: var(--green); font-weight: 600; }
+  textarea, pre.out {
+    width: 100%;
+    height: 300px;
+    margin: 0;
+    padding: 12px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    color: #e4e4e7;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.48;
+    resize: vertical;
+    overflow: auto;
+    white-space: pre;
+  }
+  pre.out { border-color: #166534; }
+  .result-bar {
+    padding: 10px 16px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 12px;
+    background: var(--green-bg);
+    border: 1px solid #166534;
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--green);
+    font-weight: 600;
+  }
+  .meta-line {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--dim);
+  }
+  .stats-empty {
+    padding: 20px 16px;
+    color: var(--muted);
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .stats-empty code { font-family: var(--mono); color: var(--fg); }
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    padding: 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .kpi {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 12px 14px;
+  }
+  .kpi-label {
+    font-size: 11.5px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .kpi-val {
+    margin-top: 4px;
+    font-family: var(--mono);
+    font-size: 22px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .kpi-val.green { color: var(--green); }
+  .kpi-sub {
+    margin-top: 2px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--dim);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  th, td {
+    padding: 9px 16px;
+    text-align: left;
+    border-bottom: 1px solid var(--line);
+  }
+  tr:last-child td { border-bottom: none; }
+  th {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--dim);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  td.fmt { font-family: var(--mono); }
+  td.num, th.num {
+    text-align: right;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+  }
+  td.pct { color: var(--green); font-weight: 600; }
+  .bar-cell { width: 32%; }
+  .bar-track {
+    height: 8px;
+    background: #27272a;
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .bar-fill { height: 100%; background: var(--green-fill); border-radius: 3px; }
+  .commands {
+    padding: 14px 16px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .mini-card {
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 12px;
+  }
+  .mini-card strong {
+    display: block;
+    font-size: 12.5px;
+    margin-bottom: 4px;
+  }
+  .mini-card code {
+    display: block;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--green);
+    margin-bottom: 6px;
+    word-break: break-all;
+  }
+  .mini-card span {
+    font-size: 12px;
+    color: var(--dim);
+  }
+  footer {
+    margin-top: 26px;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    color: var(--dim);
+    font-size: 12px;
+    flex-wrap: wrap;
+  }
+  [hidden] { display: none !important; }
+  @media (max-width: 780px) {
+    .grid-2, .commands { grid-template-columns: 1fr; }
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .bar-cell { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>slim-ctx</h1>
+      <span>zero-dep · MIT · client-side demo</span>
+    </div>
+    <nav class="nav-links">
+      <a href="#playground">Live demo</a>
+      <a href="#stats-viewer">Your stats</a>
+      <a href="https://github.com/GreatJack12/slim-ctx">GitHub →</a>
+    </nav>
+  </header>
+
+  <div class="hero">
+    <h2>Cut boring test &amp; log noise before your AI reads it</h2>
+    <p>Paste any noisy command output below to run the real <code>slim-ctx</code> compressor right in your browser — every error, file path, line number, and summary stays intact.</p>
+    <div class="install-row">
+      <div class="cmd-box">
+        <span class="prompt">$</span>
+        <span id="installCmd">npx github:GreatJack12/slim-ctx init</span>
+        <button id="copyBtn" type="button" class="primary">Copy</button>
+      </div>
+      <span class="meta-line">Auto-adds to Claude Code, Cursor, Gemini CLI, Antigravity &amp; VS Code.</span>
+    </div>
+  </div>
+
+  <section id="playground">
+    <div class="sec-head">
+      <h3>Try it live</h3>
+      <div class="samples" id="sampleBtns">
+        <button type="button" data-sample="pytest" class="active">pytest</button>
+        <button type="button" data-sample="cargo">cargo test</button>
+        <button type="button" data-sample="go">go test</button>
+        <button type="button" data-sample="eslint">eslint</button>
+        <button type="button" data-sample="gitlog">git log</button>
+        <button type="button" data-sample="ndjson">NDJSON logs</button>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div>
+        <div class="col-label">
+          <span>RAW INPUT (paste your own)</span>
+          <span class="badge-raw" id="rawBadge">0 tokens</span>
+        </div>
+        <textarea id="rawInput" spellcheck="false" placeholder="Paste noisy test output, git log, git diff, eslint/tsc/ruff, or JSON logs..."></textarea>
+      </div>
+      <div>
+        <div class="col-label">
+          <span id="fmtLabel">SLIM OUTPUT</span>
+          <span class="badge-slim" id="slimBadge">0 tokens</span>
+        </div>
+        <pre class="out" id="slimOutput"></pre>
+      </div>
+    </div>
+    <div class="result-bar">
+      <div class="pill" id="savingsPill">0.0% fewer tokens · 0 → 0 lines</div>
+      <span class="meta-line">Runs 100% locally in your browser using <code>src/compressor.js</code>.</span>
+    </div>
+  </section>
+
+  <section id="stats-viewer">
+    <div class="sec-head">
+      <h3>View your personal <code>~/.slim-ctx/stats.json</code></h3>
+      <div>
+        <input type="file" id="statsFileInput" accept=".json,application/json" hidden />
+        <button id="loadStatsBtn" type="button" class="primary">Open stats.json</button>
+      </div>
+    </div>
+    <div id="statsEmpty" class="stats-empty">
+      <span>Already using <code>slim-ctx</code>? Run <code>slim-ctx stats</code> in your terminal for an instant bar chart — or open your local <code>stats.json</code> here (never leaves your browser).</span>
+    </div>
+    <div id="statsContent" hidden>
+      <div class="kpis">
+        <div class="kpi">
+          <div class="kpi-label">Tokens saved</div>
+          <div class="kpi-val green" id="kSaved">0</div>
+          <div class="kpi-sub" id="kFlow">0 → 0</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Average cut</div>
+          <div class="kpi-val" id="kPct">0.0%</div>
+          <div class="kpi-sub">across recorded runs</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Commands run</div>
+          <div class="kpi-val" id="kRuns">0</div>
+          <div class="kpi-sub" id="kLast">local stats</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">
+            <span>Est. saved</span>
+            <select id="rateSelect" aria-label="Token cost rate">
+              <option value="1">$1/1M</option>
+              <option value="3" selected>$3/1M</option>
+              <option value="5">$5/1M</option>
+              <option value="15">$15/1M</option>
+            </select>
+          </div>
+          <div class="kpi-val" id="kCost">$0.00</div>
+          <div class="kpi-sub">rough input-token est.</div>
+        </div>
+      </div>
+      <div id="statsTableWrap"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <h3>CLI commands</h3>
+      <span class="meta-line">Node.js 20+ · zero install required</span>
+    </div>
+    <div class="commands">
+      <div class="mini-card">
+        <strong>Install into AI tools</strong>
+        <code>npx github:GreatJack12/slim-ctx init</code>
+        <span>Adds MCP server + skill safely with <code>.bak</code> backups.</span>
+      </div>
+      <div class="mini-card">
+        <strong>Terminal savings chart</strong>
+        <code>npx github:GreatJack12/slim-ctx stats</code>
+        <span>Shows Unicode bar chart, total saved tokens, and update notices.</span>
+      </div>
+      <div class="mini-card">
+        <strong>Refresh to latest GitHub</strong>
+        <code>npx github:GreatJack12/slim-ctx update</code>
+        <span>Clears only <code>slim-ctx</code>'s cached <code>_npx</code> copy (or runs <code>git pull</code>).</span>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>Built by <a href="https://github.com/GreatJack12">GreatJack12</a> · No tracking, no telemetry, no backend.</span>
+    <span><a href="https://github.com/GreatJack12/slim-ctx/blob/main/README.md">README</a> · <a href="https://github.com/GreatJack12/slim-ctx/blob/main/LICENSE">MIT License</a></span>
+  </footer>
+</div>
+
+<script type="module">
+import { compressOutput } from './src/compressor.js';
+
+const SAMPLES = {
+  pytest: [
+    '============================= test session starts =============================',
+    'platform linux -- Python 3.12.8, pytest-8.3.4, pluggy-1.5.0',
+    'rootdir: /workspace/api-service',
+    'collected 121 items',
+    '',
+    ...Array.from({ length: 62 }, (_, i) => `tests/api/test_handler_${i % 8}.py::TestSuite::test_case_${i} PASSED [ ${String(Math.round(((i + 1) / 121) * 100)).padStart(3)}%]`),
+    'tests/auth/test_token.py::TestRefresh::test_expired_refresh_rejected FAILED [ 52%]',
+    ...Array.from({ length: 58 }, (_, i) => `tests/api/test_handler_${(i + 62) % 8}.py::TestSuite::test_case_${i + 62} PASSED [ ${String(Math.round(((i + 63) / 121) * 100)).padStart(3)}%]`),
+    '',
+    '================================== FAILURES ===================================',
+    '______________ TestRefresh.test_expired_refresh_rejected ______________________',
+    'tests/auth/test_token.py:84: in test_expired_refresh_rejected',
+    '    assert resp.status_code == 401',
+    'E   AssertionError: assert 200 == 401',
+    '=========================== short test summary info ===========================',
+    'FAILED tests/auth/test_token.py::TestRefresh::test_expired_refresh_rejected - AssertionError: assert 200 == 401',
+    '======================== 1 failed, 120 passed in 4.18s ========================',
+  ].join('\n'),
+  cargo: [
+    ...Array.from({ length: 55 }, (_, i) => `   Compiling crate_dep_${i} v0.${(i % 9) + 1}.0`),
+    '    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.42s',
+    'running 141 tests',
+    ...Array.from({ length: 70 }, (_, i) => `test parser::tests::case_${i} ... ok`),
+    'test colors::tests::decode_del_escape ... FAILED',
+    ...Array.from({ length: 70 }, (_, i) => `test parser::tests::case_${i + 70} ... ok`),
+    '',
+    'failures:',
+    "thread 'colors::tests::decode_del_escape' panicked at src/colors.rs:142:9:",
+    'assertion `left == right` failed',
+    '  left: None',
+    ' right: Some("\\x7f")',
+    '',
+    'test result: FAILED. 140 passed; 1 failed; 0 ignored; 0 measured; finished in 0.42s',
+  ].join('\n'),
+  go: [
+    ...Array.from({ length: 44 }, (_, i) => [`=== RUN   TestServiceHandler_${i}`, `--- PASS: TestServiceHandler_${i} (0.00s)`]).flat(),
+    '=== RUN   TestTokenRefreshExpired',
+    '    token_test.go:64: expected status 401, got 200',
+    '--- FAIL: TestTokenRefreshExpired (0.01s)',
+    ...Array.from({ length: 46 }, (_, i) => [`=== RUN   TestServiceHandler_${i + 44}`, `--- PASS: TestServiceHandler_${i + 44} (0.00s)`]).flat(),
+    'FAIL',
+    'FAIL\tgithub.com/example/api/auth\t0.142s',
+  ].join('\n'),
+  eslint: [
+    ...Array.from({ length: 45 }, (_, i) => `Checking src/components/panel_${i}.ts`),
+    'src/api/client.ts',
+    '  42:13  error    Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any',
+    '  87:5   warning  Unused variable "legacyToken"              @typescript-eslint/no-unused-vars',
+    '',
+    '✖ 2 problems (1 error, 1 warning)',
+  ].join('\n'),
+  gitlog: Array.from({ length: 24 }, (_, i) => {
+    const hash = `${(0x1000000 + i * 2654435).toString(16).padStart(7, '0')}`.repeat(6).slice(0, 40);
+    return [
+      `commit ${hash}`,
+      `Author: Dev ${i % 5} <dev${i % 5}@example.org>`,
+      `Date:   Fri Dec ${String((i % 25) + 1).padStart(2, '0')} 12:00:00 2026 -0800`,
+      '',
+      `    fix(core): handle edge case #${200 + i}`,
+      '',
+      `    Extra body context explaining why case ${i} needed guarding against null values.`,
+      '',
+    ].join('\n');
+  }).join('\n'),
+  ndjson: [
+    ...Array.from({ length: 90 }, () => JSON.stringify({ level: 'info', msg: 'healthcheck ok', status: 200, ms: 2 })),
+    JSON.stringify({ level: 'error', msg: 'database pool exhausted', err: 'timeout after 5000ms' }),
+    ...Array.from({ length: 90 }, () => JSON.stringify({ level: 'info', msg: 'healthcheck ok', status: 200, ms: 3 })),
+    JSON.stringify({ level: 'warn', msg: 'retrying upstream webhook', attempt: 2 }),
+  ].join('\n'),
+};
+
+const rawInput = document.getElementById('rawInput');
+const slimOutput = document.getElementById('slimOutput');
+const rawBadge = document.getElementById('rawBadge');
+const slimBadge = document.getElementById('slimBadge');
+const fmtLabel = document.getElementById('fmtLabel');
+const savingsPill = document.getElementById('savingsPill');
+
+function runLive() {
+  const raw = rawInput.value;
+  if (!raw.trim()) {
+    slimOutput.textContent = '';
+    rawBadge.textContent = '0 tokens';
+    slimBadge.textContent = '0 tokens';
+    fmtLabel.textContent = 'SLIM OUTPUT';
+    savingsPill.textContent = 'Paste output above to compress';
+    return;
+  }
+  const res = compressOutput(raw);
+  const s = res.stats;
+  slimOutput.textContent = res.output;
+  rawBadge.textContent = `${s.rawTokens.toLocaleString()} tokens`;
+  slimBadge.textContent = `${s.slimTokens.toLocaleString()} tokens`;
+  fmtLabel.textContent = `SLIM OUTPUT · detected: ${res.format}`;
+  savingsPill.textContent = `${s.savedPct.toFixed(1)}% fewer tokens (${s.rawTokens.toLocaleString()} → ${s.slimTokens.toLocaleString()}) · ${s.rawLines} → ${s.slimLines} lines`;
+}
+
+let timer;
+rawInput.addEventListener('input', () => {
+  clearTimeout(timer);
+  timer = setTimeout(runLive, 60);
+});
+
+document.getElementById('sampleBtns').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-sample]');
+  if (!btn) return;
+  for (const b of document.querySelectorAll('#sampleBtns button')) b.classList.remove('active');
+  btn.classList.add('active');
+  rawInput.value = SAMPLES[btn.dataset.sample] || '';
+  runLive();
+});
+
+document.getElementById('copyBtn').addEventListener('click', async () => {
+  const text = document.getElementById('installCmd').textContent;
+  const btn = document.getElementById('copyBtn');
+  try {
+    await navigator.clipboard.writeText(text);
+    btn.textContent = 'Copied';
+  } catch {
+    btn.textContent = 'Select & copy';
+  }
+  setTimeout(() => { btn.textContent = 'Copy'; }, 1600);
+});
+
+let loadedStats = null;
+function esc(s) {
+  return String(s ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+function renderStats(stats) {
+  loadedStats = stats;
+  const saved = Number(stats.totalSavedTokens || 0);
+  const raw = Number(stats.totalRawTokens || 0);
+  const slim = Number(stats.totalSlimTokens || 0);
+  const runs = Number(stats.totalRuns || 0);
+  const pct = raw > 0 ? ((saved / raw) * 100).toFixed(1) : '0.0';
+  const rate = Number(document.getElementById('rateSelect').value || 3);
+  const est = (saved / 1_000_000) * rate;
+
+  document.getElementById('statsEmpty').hidden = true;
+  document.getElementById('statsContent').hidden = false;
+  document.getElementById('kSaved').textContent = saved.toLocaleString();
+  document.getElementById('kFlow').textContent = `${raw.toLocaleString()} → ${slim.toLocaleString()}`;
+  document.getElementById('kPct').textContent = `${pct}%`;
+  document.getElementById('kRuns').textContent = runs.toLocaleString();
+  document.getElementById('kLast').textContent = stats.updatedAt ? stats.updatedAt.slice(0, 10) : 'local stats';
+  document.getElementById('kCost').textContent = est > 0 && est < 0.01 ? '<$0.01' : `$${est.toFixed(2)}`;
+
+  const entries = Object.entries(stats.byFormat || {}).sort((a, b) => b[1].savedTokens - a[1].savedTokens);
+  const maxSaved = Math.max(1, ...entries.map(([, v]) => v.savedTokens));
+  document.getElementById('statsTableWrap').innerHTML =
+    '<table><thead><tr><th>Format</th><th class="bar-cell">Share</th><th class="num">Runs</th><th class="num">Raw</th><th class="num">Slim</th><th class="num">Saved</th></tr></thead><tbody>' +
+    entries
+      .map(([fmt, v]) => {
+        const p = v.rawTokens > 0 ? ((v.savedTokens / v.rawTokens) * 100).toFixed(1) : '0.0';
+        const w = Math.max(3, Math.round((v.savedTokens / maxSaved) * 100));
+        return `<tr><td class="fmt">${esc(fmt)}</td><td class="bar-cell"><div class="bar-track"><div class="bar-fill" style="width:${w}%"></div></div></td><td class="num">${Number(v.runs).toLocaleString()}</td><td class="num">${Number(v.rawTokens).toLocaleString()}</td><td class="num">${Number(v.slimTokens).toLocaleString()}</td><td class="num pct">-${p}%</td></tr>`;
+      })
+      .join('') +
+    '</tbody></table>';
+}
+
+document.getElementById('loadStatsBtn').addEventListener('click', () => {
+  document.getElementById('statsFileInput').click();
+});
+document.getElementById('statsFileInput').addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const parsed = JSON.parse(await file.text());
+    renderStats(parsed);
+  } catch {
+    document.getElementById('statsEmpty').hidden = false;
+    document.getElementById('statsContent').hidden = true;
+    document.getElementById('statsEmpty').innerHTML = '<span>Could not read that file — pick a valid <code>~/.slim-ctx/stats.json</code> file.</span>';
+  }
+});
+document.getElementById('rateSelect').addEventListener('change', () => {
+  if (loadedStats) renderStats(loadedStats);
+});
+
+rawInput.value = SAMPLES.pytest;
+runLive();
+</script>
+</body>
+</html>

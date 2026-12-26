@@ -5,7 +5,6 @@ import { startMcpServer } from '../src/mcp.js';
 import { runInstall, runUninstall } from '../src/installer.js';
 import { formatStatsReport, loadStats, recordRun, resetStats } from '../src/stats.js';
 import { checkForUpdate, getCachedUpdateInfo, performUpdate } from '../src/updater.js';
-import { startDashboard } from '../src/dashboard.js';
 
 function parseArgs(argv) {
   const opts = {
@@ -14,8 +13,6 @@ function parseArgs(argv) {
     dryRun: false,
     reset: false,
     checkOnly: false,
-    open: true,
-    port: 4173,
     format: 'auto',
     maxLines: 120,
     contextLines: 2,
@@ -34,7 +31,7 @@ function parseArgs(argv) {
       opts.command.push(arg);
       continue;
     }
-    if (i === 0 && ['init', 'install', 'uninstall', 'stats', 'update', 'ui'].includes(arg)) {
+    if (i === 0 && ['init', 'install', 'uninstall', 'stats', 'update'].includes(arg)) {
       opts.subcommand = arg === 'install' ? 'init' : arg;
       continue;
     }
@@ -48,11 +45,6 @@ function parseArgs(argv) {
       opts.reset = true;
     } else if (arg === '--check') {
       opts.checkOnly = true;
-    } else if (arg === '--no-open') {
-      opts.open = false;
-    } else if (arg === '--port' && argv[i + 1]) {
-      opts.port = Math.max(0, Number(argv[i + 1]) || 4173);
-      i += 1;
     } else if ((arg === '--target' || arg === '-t') && argv[i + 1]) {
       opts.targets.push(...argv[i + 1].split(',').map((s) => s.trim()).filter(Boolean));
       i += 1;
@@ -97,7 +89,6 @@ function printHelp() {
   slim-ctx init [--dry-run] [--target <ids>]  Auto-install into detected AI tools
   slim-ctx uninstall [--dry-run]              Remove slim-ctx from AI tool configs
   slim-ctx stats [--json] [--reset]           Show local lifetime token savings
-  slim-ctx ui [--port 4173] [--no-open]       Open local savings & update dashboard
   slim-ctx update [--check] [--json]          Check GitHub and refresh cached copy
   slim-ctx [options] -- <command>             Run a command and compress its output
   <command> | slim-ctx [options]              Compress piped stdout/stderr
@@ -115,8 +106,6 @@ Options:
   --raw                Disable compression (pass output straight through)
   --dry-run            Preview config edits without writing files
   --check              Only check for updates without refreshing cache
-  --port <n>           Port for \`slim-ctx ui\` (default: 4173)
-  --no-open            Do not auto-open the browser for \`slim-ctx ui\`
   --reset              Reset saved local stats (with \`slim-ctx stats\`)
   -h, --help           Show this help`);
 }
@@ -169,7 +158,7 @@ async function main() {
       console.log(formatStatsReport(stats));
       const upd = getCachedUpdateInfo();
       if (upd.updateAvailable) {
-        console.log(`\nUpdate available: ${upd.localShortSha || 'local'} -> ${upd.remoteShortSha}. Run \`slim-ctx update\` (or \`slim-ctx ui\`).`);
+        console.log(`\nUpdate available: ${upd.localShortSha || 'local'} -> ${upd.remoteShortSha}. Run \`slim-ctx update\`.`);
       }
     }
     process.exit(0);
@@ -196,10 +185,6 @@ async function main() {
       console.log(result.message);
     }
     process.exit(result.ok ? 0 : 1);
-  }
-  if (opts.subcommand === 'ui') {
-    await startDashboard({ port: opts.port, open: opts.open });
-    return;
   }
 
   let rawOutput = '';

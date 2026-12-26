@@ -658,14 +658,17 @@ export function compressOutput(rawText, options = {}) {
   const savedTokens = Math.max(0, rawTokens - slimTokens);
   const savedPct = rawTokens > 0 ? Number((((rawTokens - slimTokens) / rawTokens) * 100).toFixed(1)) : 0;
 
+  const utf8Bytes = (s) =>
+    typeof Buffer !== 'undefined' ? Buffer.byteLength(s, 'utf8') : new TextEncoder().encode(s).length;
+
   return {
     format,
     output,
     stats: {
       rawLines: rawLines.length,
       slimLines: finalLines.length,
-      rawBytes: Buffer.byteLength(raw, 'utf8'),
-      slimBytes: Buffer.byteLength(output, 'utf8'),
+      rawBytes: utf8Bytes(raw),
+      slimBytes: utf8Bytes(output),
       rawTokens,
       slimTokens,
       savedTokens,
