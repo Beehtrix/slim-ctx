@@ -6,7 +6,33 @@ When an AI coding agent (Claude Code, Cursor, Codex, Gemini) runs your tests, bu
 
 ![Before and after comparison showing slim-ctx cutting noisy pytest output from 2,254 tokens to 201 tokens while keeping the failure](./assets/side-by-side.svg)
 
-## Try it in 10 seconds
+## Install into your AI tool in 1 command
+
+Automatically detects **Claude Code**, **Claude Desktop**, **Cursor**, **VS Code**, and **Windsurf** on your machine and adds `slim-ctx` safely (creates a `.bak` backup first and keeps all your other servers):
+
+```bash
+npx github:GreatJack12/slim-ctx init
+```
+
+Preview first without editing anything:
+
+```bash
+npx github:GreatJack12/slim-ctx init --dry-run
+```
+
+Pick specific tools (including copying `SKILL.md` into the current project):
+
+```bash
+npx github:GreatJack12/slim-ctx init --target claude-code,cursor,skill
+```
+
+Remove it anytime:
+
+```bash
+npx github:GreatJack12/slim-ctx uninstall
+```
+
+## Or try it directly on a command
 
 Run this inside any project folder (Node.js 20+):
 

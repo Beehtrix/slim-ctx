@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runInstall, runUninstall } from '../src/installer.js';
+
+function makeEnv() {
+  const root = mkdtempSync(join(tmpdir(), 'slim-ctx-inst-'));
+  const home = join(root, 'home');
+  const cwd = join(root, 'proj');
+  mkdirSync(join(home, '.cursor'), { recursive: true });
+  mkdirSync(join(home, '.claude'), { recursive: true });
+  mkdirSync(cwd, { recursive: true });
+  return { root, home, cwd, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+test('init detects AI tools, backs up existing config, preserves other servers, and is idempotent', () => {
+  const { home, cwd, cleanup } = makeEnv();
+  try {
+    const cursorCfg = join(home, '.cursor', 'mcp.json');
+    writeFileSync(cursorCfg, JSON.stringify({ mcpServers: { other: { command: 'echo' } } }, null, 2));
+
+    const envOpts = { home, cwd, platform: 'linux', env: {} };
+
+    // Dry run touches nothing
+    const dry = runInstall({ dryRun: true, envOpts });
+    assert.ok(dry.detected);
+    assert.ok(dry.results.some((r) => r.id === 'cursor' && r.action === 'would-update'));
+    assert.equal(existsSync(`${cursorCfg}.bak`), false);
+
+    // Real install writes slim-ctx and keeps `other`
+    const first = runInstall({ envOpts });
+    assert.ok(first.results.some((r) => r.id === 'cursor' && r.action === 'installed'));
+    assert.ok(existsSync(`${cursorCfg}.bak`));
+    const after = JSON.parse(readFileSync(cursorCfg, 'utf8'));
+    assert.equal(after.mcpServers.other.command, 'echo');
+    assert.equal(after.mcpServers['slim-ctx'].command, 'npx');
+
+    // Second run is idempotent
+    const second = runInstall({ envOpts });
+    assert.ok(second.results.some((r) => r.id === 'cursor' && r.action === 'unchanged'));
+
+    // Uninstall removes only slim-ctx
+    const removed = runUninstall({ envOpts });
+    assert.ok(removed.results.some((r) => r.id === 'cursor' && r.action === 'removed'));
+    const post = JSON.parse(readFileSync(cursorCfg, 'utf8'));
+    assert.equal(post.mcpServers.other.command, 'echo');
+    assert.equal(post.mcpServers['slim-ctx'], undefined);
+  } finally {
+    cleanup();
+  }
+});
+
+test('init refuses to overwrite invalid JSON config', () => {
+  const { home, cwd, cleanup } = makeEnv();
+  try {
+    const cursorCfg = join(home, '.cursor', 'mcp.json');
+    writeFileSync(cursorCfg, '{ broken json');
+    const res = runInstall({ targetIds: ['cursor'], envOpts: { home, cwd, platform: 'linux', env: {} } });
+    assert.equal(res.results[0].action, 'error');
+    assert.equal(readFileSync(cursorCfg, 'utf8'), '{ broken json');
+  } finally {
+    cleanup();
+  }
+});
+
+test('init installs project SKILL.md when requested', () => {
+  const { home, cwd, cleanup } = makeEnv();
+  try {
+    const res = runInstall({ targetIds: ['skill'], envOpts: { home, cwd, platform: 'linux', env: {} } });
+    assert.equal(res.results[0].action, 'installed');
+    const skillPath = join(cwd, '.claude', 'skills', 'slim-ctx', 'SKILL.md');
+    assert.ok(existsSync(skillPath));
+    assert.match(readFileSync(skillPath, 'utf8'), /name:\s*slim-ctx/);
+  } finally {
+    cleanup();
+  }
+});

@@ -2,9 +2,13 @@
 import { compressOutput, formatStatsLine } from '../src/compressor.js';
 import { runCommand } from '../src/runner.js';
 import { startMcpServer } from '../src/mcp.js';
+import { runInstall, runUninstall } from '../src/installer.js';
 
 function parseArgs(argv) {
   const opts = {
+    subcommand: null,
+    targets: [],
+    dryRun: false,
     format: 'auto',
     maxLines: 120,
     contextLines: 2,
@@ -23,10 +27,19 @@ function parseArgs(argv) {
       opts.command.push(arg);
       continue;
     }
+    if (i === 0 && (arg === 'init' || arg === 'install' || arg === 'uninstall')) {
+      opts.subcommand = arg === 'install' ? 'init' : arg;
+      continue;
+    }
     if (arg === '--') {
       afterDoubleDash = true;
     } else if (arg === '--mcp') {
       opts.mcp = true;
+    } else if (arg === '--dry-run') {
+      opts.dryRun = true;
+    } else if ((arg === '--target' || arg === '-t') && argv[i + 1]) {
+      opts.targets.push(...argv[i + 1].split(',').map((s) => s.trim()).filter(Boolean));
+      i += 1;
     } else if (arg === '--no-stats') {
       opts.stats = false;
     } else if (arg === '--json') {
@@ -65,9 +78,14 @@ function readStdin() {
 
 function printHelp() {
   console.log(`Usage:
-  slim-ctx [options] -- <command>     Run a command and compress its output
-  <command> | slim-ctx [options]      Compress piped stdout/stderr
-  slim-ctx --mcp                      Start zero-dep stdio MCP server
+  slim-ctx init [--dry-run] [--target <ids>]  Auto-install into detected AI tools
+  slim-ctx uninstall [--dry-run]              Remove slim-ctx from AI tool configs
+  slim-ctx [options] -- <command>             Run a command and compress its output
+  <command> | slim-ctx [options]              Compress piped stdout/stderr
+  slim-ctx --mcp                              Start zero-dep stdio MCP server
+
+Installer targets (--target):
+  claude-code, claude-desktop, cursor, vscode, windsurf, skill
 
 Options:
   -f, --format <fmt>   auto | pytest | cargo-test | js-test | git-diff | git-log | build | json-lines | generic
@@ -76,6 +94,7 @@ Options:
   --no-stats           Omit the token-savings header line
   --json               Output structured JSON { format, output, stats }
   --raw                Disable compression (pass output straight through)
+  --dry-run            Preview config edits without writing files
   -h, --help           Show this help`);
 }
 
@@ -88,6 +107,30 @@ async function main() {
   if (opts.mcp) {
     startMcpServer();
     return;
+  }
+  if (opts.subcommand === 'init') {
+    const { detected, results } = runInstall({ targetIds: opts.targets, dryRun: opts.dryRun });
+    if (!detected) {
+      console.log('No supported AI tool configs detected automatically.');
+      console.log('Specify one explicitly, e.g.: slim-ctx init --target claude-code,cursor,skill');
+      process.exit(0);
+    }
+    for (const r of results) {
+      const detail = r.message ? ` (${r.message})` : '';
+      console.log(`[${r.action}] ${r.name}: ${r.path}${detail}`);
+    }
+    console.log('\nRestart your AI app to pick up the new slim-ctx MCP server.');
+    process.exit(0);
+  }
+  if (opts.subcommand === 'uninstall') {
+    const { results } = runUninstall({ targetIds: opts.targets, dryRun: opts.dryRun });
+    const changed = results.filter((r) => r.action !== 'not-found');
+    if (changed.length === 0) {
+      console.log('No slim-ctx entries found.');
+    } else {
+      for (const r of changed) console.log(`[${r.action}] ${r.name}: ${r.path}`);
+    }
+    process.exit(0);
   }
 
   let rawOutput = '';
