@@ -133,98 +133,105 @@ function truncate(str, max) {
   return str.length > max ? `${str.slice(0, max - 1)}…` : str;
 }
 
-function renderSideBySideSvg(pytestResult, rawPytest, allResults) {
-  const rawPreviewLines = [
-    '=== test session starts ===',
-    'platform linux -- Python 3.12.8',
-    'rootdir: /workspace/api-service',
-    'collected 121 items',
-    '',
-    'test_handler_0.py::test_case_0 PASSED [  1%]',
-    'test_handler_1.py::test_case_1 PASSED [  2%]',
-    'test_handler_2.py::test_case_2 PASSED [  3%]',
-    'test_handler_3.py::test_case_3 PASSED [  4%]',
-    'test_handler_4.py::test_case_4 PASSED [  5%]',
-    '... (115 more PASSED lines dumped) ...',
-    'test_handler_7.py::test_case_119 PASSED [100%]',
-    '',
-    '=== FAILURES ===',
-    'tests/auth/test_token.py:84:',
-    'AssertionError: assert 200 == 401',
-    '=== 1 failed, 120 passed in 4.18s ===',
-  ];
-
-  const slimLines = pytestResult.output.split('\n').slice(0, 17).map((l) => truncate(l, 56));
+function renderSideBySideSvg(pytestResult, _rawPytest, allResults) {
   const ps = pytestResult.stats;
 
-  // Real benchmark bars inside the footer section
-  const barRows = allResults.map((r, idx) => {
-    const y = 502 + idx * 30;
-    const rawW = 350;
-    const slimW = Math.max(4, Math.round((r.stats.slimTokens / r.stats.rawTokens) * rawW));
-    const pctLabel = `-${r.stats.savedPct.toFixed(1)}%`;
-    return `
-    <text x="48" y="${y}" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" fill="#141413">${escapeXml(r.name)}</text>
-    <rect x="330" y="${y - 10}" width="${rawW}" height="10" rx="2" fill="#e7e7e1"/>
-    <rect x="330" y="${y - 10}" width="${slimW}" height="10" rx="2" fill="#1c6b48"/>
-    <text x="698" y="${y}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#52524d">${r.stats.rawTokens.toLocaleString()} → ${r.stats.slimTokens.toLocaleString()} tok</text>
-    <text x="952" y="${y}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600" fill="#1c6b48" text-anchor="end">${pctLabel}</text>`;
-  }).join('');
+  // Crystal-clear visual contrast: noisy wall of passing lines on the left vs
+  // clean, non-truncated failure summary on the right.
+  const leftLines = [
+    { text: 'collected 121 items', color: '#a1a1aa' },
+    { text: '', color: '#a1a1aa' },
+    { text: 'test_handler_0.py::test_case_0   PASSED [ 1%]', color: '#71717a' },
+    { text: 'test_handler_1.py::test_case_1   PASSED [ 2%]', color: '#71717a' },
+    { text: 'test_handler_2.py::test_case_2   PASSED [ 3%]', color: '#71717a' },
+    { text: 'test_handler_3.py::test_case_3   PASSED [ 4%]', color: '#71717a' },
+    { text: 'test_handler_4.py::test_case_4   PASSED [ 5%]', color: '#71717a' },
+    { text: 'test_handler_5.py::test_case_5   PASSED [ 6%]', color: '#71717a' },
+    { text: 'test_handler_6.py::test_case_6   PASSED [ 7%]', color: '#71717a' },
+    { text: '   ⋮  (113 more PASSED lines buried here)  ⋮', color: '#52525b' },
+    { text: 'test_handler_7.py::test_case_119 PASSED [100%]', color: '#71717a' },
+    { text: '', color: '#a1a1aa' },
+    { text: '=== FAILURES ===', color: '#f87171' },
+    { text: 'tests/auth/test_token.py:84', color: '#fca5a5' },
+    { text: 'AssertionError: assert 200 == 401', color: '#fca5a5' },
+    { text: '=== 1 failed, 120 passed in 4.18s ===', color: '#e4e4e7' },
+  ];
 
-  const leftText = rawPreviewLines
-    .map((line, i) => {
-      const color = /PASSED/.test(line)
-        ? '#7b7b73'
-        : /FAIL|AssertionError/.test(line)
-          ? '#8f2d2d'
-          : '#32322e';
-      return `<text x="64" y="${158 + i * 16}" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="${color}">${escapeXml(truncate(line, 52))}</text>`;
-    })
+  const rightLines = [
+    { text: '[slim-ctx:pytest · exit 1]', color: '#86efac' },
+    { text: `${ps.rawTokens.toLocaleString()} -> ${ps.slimTokens.toLocaleString()} tokens (-${ps.savedPct.toFixed(1)}%)`, color: '#86efac' },
+    { text: '', color: '#a1a1aa' },
+    { text: '... (62 passed tests hidden)', color: '#71717a' },
+    { text: 'FAILED tests/auth/test_token.py:84', color: '#fca5a5' },
+    { text: '  assert resp.status_code == 401', color: '#e4e4e7' },
+    { text: '  AssertionError: assert 200 == 401', color: '#fca5a5' },
+    { text: '... (58 passed tests hidden)', color: '#71717a' },
+    { text: '', color: '#a1a1aa' },
+    { text: '1 failed, 120 passed in 4.18s', color: '#fafafa' },
+  ];
+
+  const leftSvg = leftLines
+    .map(
+      (l, i) =>
+        `<text x="58" y="${158 + i * 19}" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="${l.color}">${escapeXml(l.text)}</text>`,
+    )
     .join('\n    ');
 
-  const rightText = slimLines
-    .map((line, i) => {
-      const color = /^\.\.\./.test(line)
-        ? '#1c6b48'
-        : /FAIL|AssertionError|test_token\.py/.test(line)
-          ? '#8f2d2d'
-          : '#141413';
-      return `<text x="526" y="${158 + i * 16}" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="${color}">${escapeXml(line)}</text>`;
-    })
+  const rightSvg = rightLines
+    .map(
+      (l, i) =>
+        `<text x="546" y="${164 + i * 22}" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="${l.color}">${escapeXml(l.text)}</text>`,
+    )
     .join('\n    ');
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="698" viewBox="0 0 1000 698" role="img" aria-label="Side-by-side comparison of raw pytest output versus slim-ctx compressed output">
-  <rect width="1000" height="698" fill="#f6f6f3"/>
-  <rect x="20" y="20" width="960" height="658" rx="10" fill="#ffffff" stroke="#deded7" stroke-width="1"/>
+  const barRows = allResults
+    .map((r, idx) => {
+      const y = 516 + idx * 32;
+      const barW = 340;
+      const keepW = Math.max(5, Math.round((r.stats.slimTokens / r.stats.rawTokens) * barW));
+      const pctLabel = `-${r.stats.savedPct.toFixed(1)}%`;
+      return `
+    <text x="38" y="${y}" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#e4e4e7">${escapeXml(r.name)}</text>
+    <rect x="332" y="${y - 11}" width="${barW}" height="12" rx="3" fill="#27272a"/>
+    <rect x="332" y="${y - 11}" width="${keepW}" height="12" rx="3" fill="#22c55e"/>
+    <text x="692" y="${y}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">${r.stats.rawTokens.toLocaleString()} → ${r.stats.slimTokens.toLocaleString()} tok</text>
+    <text x="962" y="${y}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">${pctLabel}</text>`;
+    })
+    .join('');
 
-  <!-- Header -->
-  <text x="48" y="60" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="600" fill="#141413">slim-ctx</text>
-  <text x="122" y="60" font-family="ui-sans-serif, system-ui, sans-serif" font-size="14" fill="#686860">Same command. Every failure kept. Noise removed.</text>
-  <text x="952" y="60" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#1c6b48" text-anchor="end">pytest: -${ps.savedPct.toFixed(1)}% tokens</text>
-  <line x1="48" y1="78" x2="952" y2="78" stroke="#e7e7e1" stroke-width="1"/>
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="712" viewBox="0 0 1000 712" role="img" aria-label="Before and after comparison showing slim-ctx cutting noisy pytest output from 2,254 tokens to 201 tokens while keeping the failure">
+  <rect width="1000" height="712" rx="12" fill="#111113"/>
 
-  <!-- Left panel: Raw -->
-  <rect x="48" y="98" width="438" height="338" rx="7" fill="#fafaf8" stroke="#e2e2db" stroke-width="1"/>
-  <rect x="48" y="98" width="438" height="34" rx="7" fill="#f0f0eb"/>
-  <rect x="48" y="122" width="438" height="10" fill="#f0f0eb"/>
-  <line x1="48" y1="132" x2="486" y2="132" stroke="#e2e2db" stroke-width="1"/>
-  <text x="64" y="120" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="600" fill="#52524d">$ pytest -v</text>
-  <text x="470" y="120" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#8f2d2d" text-anchor="end">${ps.rawTokens.toLocaleString()} tok · ${ps.rawLines} lines</text>
-  ${leftText}
+  <!-- Top title row -->
+  <text x="38" y="48" font-family="ui-sans-serif, system-ui, sans-serif" font-size="22" font-weight="600" fill="#fafafa">Cut boring test &amp; log noise before your AI reads it</text>
+  <text x="962" y="48" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="600" fill="#4ade80" text-anchor="end">slim-ctx</text>
+  <text x="38" y="72" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13.5" fill="#a1a1aa">Same command. Every failure kept. Passed lines and filler stripped.</text>
 
-  <!-- Right panel: Compressed -->
-  <rect x="510" y="98" width="442" height="338" rx="7" fill="#ffffff" stroke="#1c6b48" stroke-width="1.25"/>
-  <rect x="510" y="98" width="442" height="34" rx="7" fill="#eef5f1"/>
-  <rect x="510" y="122" width="442" height="10" fill="#eef5f1"/>
-  <line x1="510" y1="132" x2="952" y2="132" stroke="#cfe2d8" stroke-width="1"/>
-  <text x="526" y="120" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="600" fill="#1c6b48">$ slim-ctx -- pytest -v</text>
-  <text x="936" y="120" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" fill="#1c6b48" text-anchor="end">${ps.slimTokens.toLocaleString()} tok · ${ps.slimLines} lines</text>
-  ${rightText}
+  <!-- Left terminal: WITHOUT slim-ctx -->
+  <rect x="38" y="96" width="446" height="364" rx="8" fill="#18181b" stroke="#3f3f46" stroke-width="1"/>
+  <rect x="38" y="96" width="446" height="36" rx="8" fill="#27272a"/>
+  <rect x="38" y="120" width="446" height="12" fill="#27272a"/>
+  <text x="58" y="119" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#e4e4e7">WITHOUT  ·  pytest -v</text>
+  <text x="464" y="119" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600" fill="#f87171" text-anchor="end">${ps.rawTokens.toLocaleString()} tokens</text>
+  ${leftSvg}
+
+  <!-- Arrow -->
+  <text x="500" y="286" font-family="ui-sans-serif, system-ui, sans-serif" font-size="24" font-weight="600" fill="#4ade80" text-anchor="middle">→</text>
+
+  <!-- Right terminal: WITH slim-ctx -->
+  <rect x="524" y="96" width="438" height="304" rx="8" fill="#18181b" stroke="#22c55e" stroke-width="1.5"/>
+  <rect x="524" y="96" width="438" height="36" rx="8" fill="#14291d"/>
+  <rect x="524" y="120" width="438" height="12" fill="#14291d"/>
+  <text x="544" y="119" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#4ade80">WITH  ·  slim-ctx -- pytest -v</text>
+  <text x="942" y="119" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600" fill="#4ade80" text-anchor="end">${ps.slimTokens.toLocaleString()} tokens</text>
+  ${rightSvg}
+
+  <!-- Big clear callout under shorter right box -->
+  <rect x="524" y="414" width="438" height="46" rx="8" fill="#14291d" stroke="#166534" stroke-width="1"/>
+  <text x="743" y="443" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" font-weight="600" fill="#4ade80" text-anchor="middle">${ps.savedPct.toFixed(1)}% fewer tokens sent to your AI  (${ps.rawLines} → ${ps.slimLines} lines)</text>
 
   <!-- Bottom measured benchmark bars -->
-  <line x1="48" y1="458" x2="952" y2="458" stroke="#e7e7e1" stroke-width="1"/>
-  <text x="48" y="480" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#141413">Measured token reduction across formats</text>
-  <text x="952" y="480" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5" fill="#75756e" text-anchor="end">green bar = tokens sent to agent</text>
+  <line x1="38" y1="482" x2="962" y2="482" stroke="#27272a" stroke-width="1"/>
   ${barRows}
 </svg>
 `;

@@ -4,6 +4,13 @@
   "description": "Zero-dependency command output compressor for AI coding agents. Cuts noisy test, build, git, and log output while keeping every error, path, line number, and summary.",
   "type": "module",
   "license": "MIT",
+  "files": [
+    "bin",
+    "src",
+    "SKILL.md",
+    "README.md",
+    "LICENSE"
+  ],
   "bin": {
     "slim-ctx": "./bin/slim-ctx.mjs"
   },
