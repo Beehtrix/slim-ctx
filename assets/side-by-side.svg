@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="698" viewBox="0 0 1000 698" role="img" aria-label="Side-by-side comparison of raw pytest output versus slim-ctx compressed output">
+  <rect width="1000" height="698" fill="#f6f6f3"/>
+  <rect x="20" y="20" width="960" height="658" rx="10" fill="#ffffff" stroke="#deded7" stroke-width="1"/>
+
+  <!-- Header -->
+  <text x="48" y="60" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="600" fill="#141413">slim-ctx</text>
+  <text x="122" y="60" font-family="ui-sans-serif, system-ui, sans-serif" font-size="14" fill="#686860">Same command. Every failure kept. Noise removed.</text>
+  <text x="952" y="60" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#1c6b48" text-anchor="end">pytest: -91.1% tokens</text>
+  <line x1="48" y1="78" x2="952" y2="78" stroke="#e7e7e1" stroke-width="1"/>
+
+  <!-- Left panel: Raw -->
+  <rect x="48" y="98" width="438" height="338" rx="7" fill="#fafaf8" stroke="#e2e2db" stroke-width="1"/>
+  <rect x="48" y="98" width="438" height="34" rx="7" fill="#f0f0eb"/>
+  <rect x="48" y="122" width="438" height="10" fill="#f0f0eb"/>
+  <line x1="48" y1="132" x2="486" y2="132" stroke="#e2e2db" stroke-width="1"/>
+  <text x="64" y="120" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="600" fill="#52524d">$ pytest -v</text>
+  <text x="470" y="120" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" fill="#8f2d2d" text-anchor="end">2,254 tok · 135 lines</text>
+  <text x="64" y="158" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#32322e">=== test session starts ===</text>
+    <text x="64" y="174" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#32322e">platform linux -- Python 3.12.8</text>
+    <text x="64" y="190" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#32322e">rootdir: /workspace/api-service</text>
+    <text x="64" y="206" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#32322e">collected 121 items</text>
+    <text x="64" y="222" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#32322e"></text>
+    <text x="64" y="238" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#7b7b73">test_handler_0.py::test_case_0 PASSED [  1%]</text>
+    <text x="64" y="254" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#7b7b73">test_handler_1.py::test_case_1 PASSED [  2%]</text>
+    <text x="64" y="270" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#7b7b73">test_handler_2.py::test_case_2 PASSED [  3%]</text>
+    <text x="64" y="286" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#7b7b73">test_handler_3.py::test_case_3 PASSED [  4%]</text>
+    <text x="64" y="302" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#7b7b73">test_handler_4.py::test_case_4 PASSED [  5%]</text>
+    <text x="64" y="318" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#7b7b73">... (115 more PASSED lines dumped) ...</text>
+    <text x="64" y="334" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#7b7b73">test_handler_7.py::test_case_119 PASSED [100%]</text>
+    <text x="64" y="350" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#32322e"></text>
+    <text x="64" y="366" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#8f2d2d">=== FAILURES ===</text>
+    <text x="64" y="382" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#32322e">tests/auth/test_token.py:84:</text>
+    <text x="64" y="398" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#8f2d2d">AssertionError: assert 200 == 401</text>
+    <text x="64" y="414" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#32322e">=== 1 failed, 120 passed in 4.18s ===</text>
+
+  <!-- Right panel: Compressed -->
+  <rect x="510" y="98" width="442" height="338" rx="7" fill="#ffffff" stroke="#1c6b48" stroke-width="1.25"/>
+  <rect x="510" y="98" width="442" height="34" rx="7" fill="#eef5f1"/>
+  <rect x="510" y="122" width="442" height="10" fill="#eef5f1"/>
+  <line x1="510" y1="132" x2="952" y2="132" stroke="#cfe2d8" stroke-width="1"/>
+  <text x="526" y="120" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="600" fill="#1c6b48">$ slim-ctx -- pytest -v</text>
+  <text x="936" y="120" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" fill="#1c6b48" text-anchor="end">201 tok · 14 lines</text>
+  <text x="526" y="158" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#141413">============================= test session starts =====…</text>
+    <text x="526" y="174" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#141413"></text>
+    <text x="526" y="190" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#1c6b48">... (62 passed test lines omitted)</text>
+    <text x="526" y="206" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#8f2d2d">tests/auth/test_token.py::TestRefresh::test_expired_ref…</text>
+    <text x="526" y="222" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#1c6b48">... (58 passed test lines omitted)</text>
+    <text x="526" y="238" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#141413"></text>
+    <text x="526" y="254" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#8f2d2d">================================== FAILURES ===========…</text>
+    <text x="526" y="270" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#141413">______________ TestRefresh.test_expired_refresh_rejecte…</text>
+    <text x="526" y="286" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#8f2d2d">tests/auth/test_token.py:84: in test_expired_refresh_re…</text>
+    <text x="526" y="302" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#141413">    assert resp.status_code == 401</text>
+    <text x="526" y="318" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#8f2d2d">E   AssertionError: assert 200 == 401</text>
+    <text x="526" y="334" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#141413">=========================== short test summary info ===…</text>
+    <text x="526" y="350" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#8f2d2d">FAILED tests/auth/test_token.py::TestRefresh::test_expi…</text>
+    <text x="526" y="366" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" fill="#141413">======================== 1 failed, 120 passed in 4.18s …</text>
+
+  <!-- Bottom measured benchmark bars -->
+  <line x1="48" y1="458" x2="952" y2="458" stroke="#e7e7e1" stroke-width="1"/>
+  <text x="48" y="480" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600" fill="#141413">Measured token reduction across formats</text>
+  <text x="952" y="480" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11.5" fill="#75756e" text-anchor="end">green bar = tokens sent to agent</text>
+  
+    <text x="48" y="502" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" fill="#141413">pytest (120 pass, 1 fail)</text>
+    <rect x="330" y="492" width="350" height="10" rx="2" fill="#e7e7e1"/>
+    <rect x="330" y="492" width="31" height="10" rx="2" fill="#1c6b48"/>
+    <text x="698" y="502" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#52524d">2,254 → 201 tok</text>
+    <text x="952" y="502" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600" fill="#1c6b48" text-anchor="end">-91.1%</text>
+    <text x="48" y="532" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" fill="#141413">cargo test (55 build, 140 pass, 1 fail)</text>
+    <rect x="330" y="522" width="350" height="10" rx="2" fill="#e7e7e1"/>
+    <rect x="330" y="522" width="30" height="10" rx="2" fill="#1c6b48"/>
+    <text x="698" y="532" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#52524d">1,812 → 155 tok</text>
+    <text x="952" y="532" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600" fill="#1c6b48" text-anchor="end">-91.4%</text>
+    <text x="48" y="562" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" fill="#141413">vitest (80 pass, 1 fail)</text>
+    <rect x="330" y="552" width="350" height="10" rx="2" fill="#e7e7e1"/>
+    <rect x="330" y="552" width="26" height="10" rx="2" fill="#1c6b48"/>
+    <text x="698" y="562" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#52524d">1,132 → 83 tok</text>
+    <text x="952" y="562" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600" fill="#1c6b48" text-anchor="end">-92.7%</text>
+    <text x="48" y="592" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" fill="#141413">git log (30 commits)</text>
+    <rect x="330" y="582" width="350" height="10" rx="2" fill="#e7e7e1"/>
+    <rect x="330" y="582" width="92" height="10" rx="2" fill="#1c6b48"/>
+    <text x="698" y="592" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#52524d">1,820 → 480 tok</text>
+    <text x="952" y="592" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600" fill="#1c6b48" text-anchor="end">-73.6%</text>
+    <text x="48" y="622" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" fill="#141413">git diff (1 hunk, wide context)</text>
+    <rect x="330" y="612" width="350" height="10" rx="2" fill="#e7e7e1"/>
+    <rect x="330" y="612" width="70" height="10" rx="2" fill="#1c6b48"/>
+    <text x="698" y="622" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#52524d">626 → 125 tok</text>
+    <text x="952" y="622" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600" fill="#1c6b48" text-anchor="end">-80.0%</text>
+    <text x="48" y="652" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" fill="#141413">NDJSON logs (180 info, 1 warn, 1 err)</text>
+    <rect x="330" y="642" width="350" height="10" rx="2" fill="#e7e7e1"/>
+    <rect x="330" y="642" width="4" height="10" rx="2" fill="#1c6b48"/>
+    <text x="698" y="652" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#52524d">2,736 → 35 tok</text>
+    <text x="952" y="652" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600" fill="#1c6b48" text-anchor="end">-98.7%</text>
+</svg>

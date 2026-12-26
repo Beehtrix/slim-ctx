@@ -1,0 +1,28 @@
+{
+  "name": "slim-ctx",
+  "version": "1.0.0",
+  "description": "Zero-dependency command output compressor for AI coding agents. Cuts noisy test, build, git, and log output while keeping every error, path, line number, and summary.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "slim-ctx": "./bin/slim-ctx.mjs"
+  },
+  "scripts": {
+    "test": "node --test",
+    "bench": "node ./scripts/benchmark.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "cli",
+    "mcp",
+    "llm",
+    "tokens",
+    "context",
+    "claude-code",
+    "testing",
+    "logs",
+    "compression"
+  ]
+}
