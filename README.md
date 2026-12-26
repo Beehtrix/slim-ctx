@@ -4,7 +4,7 @@ When an AI coding agent (Claude Code, Cursor, Codex, Gemini) runs your tests, bu
 
 **`slim-ctx` hides the boring lines and keeps only what matters** — every failure, error, file path, line number, and final summary.
 
-![Before and after comparison showing slim-ctx cutting noisy pytest output from 2,254 tokens to 201 tokens while keeping the failure](./assets/side-by-side.svg)
+![Before and after comparison showing slim-ctx cutting noisy pytest output from 2,254 tokens to 201 tokens while keeping the failure](./assets/side-by-side.jpg)
 
 ## Install into your AI tool in 1 command
 
