@@ -24,7 +24,7 @@
     "LICENSE"
   ],
   "bin": {
-    "slim-ctx": "./bin/slim-ctx.mjs"
+    "slim-ctx": "bin/slim-ctx.mjs"
   },
   "scripts": {
     "test": "node --test",
