@@ -2,7 +2,9 @@
 
 Cuts passing tests, progress bars, and filler out of command output so your AI coding agent only reads what matters — every error, file path, line number, and summary.
 
-**[Try it live in your browser →](https://greatjack12.github.io/slim-ctx/)** · Zero dependencies · Node 20+ · [MIT](./LICENSE)
+**[Try it live in your browser →](https://greatjack12.github.io/slim-ctx/)** · [Glama](https://glama.ai/mcp/servers/GreatJack12/slim-ctx) · Zero dependencies · Node 20+ · [MIT](./LICENSE)
+
+[![slim-ctx MCP server](https://glama.ai/mcp/servers/GreatJack12/slim-ctx/badge)](https://glama.ai/mcp/servers/GreatJack12/slim-ctx)
 
 ![Before and after comparison showing slim-ctx cutting noisy pytest output from 2,254 tokens to 201 tokens while keeping the failure](./assets/side-by-side.jpg)
 
