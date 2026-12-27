@@ -85,6 +85,14 @@ export function detectFormat(text) {
   }
 
   if (
+    /\[FLog::[A-Za-z0-9_]+\]/m.test(sample) ||
+    (/(?:^|\n)\s*Stack Begin\s*$/m.test(sample) && /(?:^|\n)\s*Stack End\s*$/m.test(sample)) ||
+    /Requested module experienced an error while loading|Infinite yield possible on '/m.test(sample)
+  ) {
+    return 'roblox';
+  }
+
+  if (
     /^\s*(?:Mono path\[0\]|Initialize engine version:|Start importing Assets\/|Refreshing native plugins|\[Physics::Module\])/m.test(sample) ||
     /(?:error|warning) CS\d{4}:/m.test(sample) ||
     (/Determining projects to restore\.\.\./m.test(sample) && /(?:Build (?:succeeded|FAILED)\.|Passed!\s+-\s+Failed:|Failed!\s+-\s+Failed:)/m.test(sample)) ||

@@ -612,6 +612,97 @@ function compressLint(lines) {
   return out;
 }
 
+function compressRoblox(lines) {
+  const FLOG_RE = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z,[\d.]+,[0-9a-f]+,\d+\s+(\[FLog::[^\]]+\])\s*(.*)$/;
+  const NOISE_CHANNEL_RE = /^\[FLog::(?:LocalStorage|Network|Graphics|UpdateController|WindowsLuaApp|StudioMetrics|Audio|Physics|AssetImport|SurfaceController|DataModelPatchConfigurer|ClientRunInfo|Telemetry)/i;
+  const ROBLOX_KEEP_RE =
+    /^(?:Requested module experienced an error|Infinite yield possible|Script '|Players\.|Workspace\.|ReplicatedStorage\.|ServerScriptService\.|StarterGui\.|StarterPlayer\.)/i;
+
+  const out = [];
+  let inStack = false;
+  let noiseOmitted = 0;
+  let lastInfoMsg = null;
+  let lastInfoCount = 0;
+
+  const flushInfo = () => {
+    if (lastInfoMsg !== null) {
+      out.push(lastInfoCount > 1 ? `${lastInfoMsg} (×${lastInfoCount})` : lastInfoMsg);
+      lastInfoMsg = null;
+      lastInfoCount = 0;
+    }
+  };
+
+  const flushNoise = () => {
+    flushInfo();
+    if (noiseOmitted > 0) {
+      out.push(`... (${noiseOmitted} internal FLog lines omitted)`);
+      noiseOmitted = 0;
+    }
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+
+    if (/^Stack Begin$/i.test(trimmed)) {
+      flushNoise();
+      inStack = true;
+      out.push(trimmed);
+      continue;
+    }
+    if (/^Stack End$/i.test(trimmed)) {
+      out.push(trimmed);
+      inStack = false;
+      continue;
+    }
+    if (inStack) {
+      out.push(trimmed);
+      continue;
+    }
+
+    const flog = trimmed.match(FLOG_RE);
+    if (flog) {
+      const [, channel, msg] = flog;
+      const isErr = /\[FLog::(?:Error|Warning|ScriptError)\]/i.test(channel) || ERROR_LINE_RE.test(msg) || ROBLOX_KEEP_RE.test(msg);
+      if (isErr) {
+        flushNoise();
+        out.push(`${channel} ${msg}`);
+        continue;
+      }
+      if (NOISE_CHANNEL_RE.test(channel)) {
+        flushInfo();
+        noiseOmitted += 1;
+        continue;
+      }
+      const key = `${channel} ${msg}`;
+      if (key === lastInfoMsg) {
+        lastInfoCount += 1;
+      } else {
+        flushNoise();
+        lastInfoMsg = key;
+        lastInfoCount = 1;
+      }
+      continue;
+    }
+
+    if (ERROR_LINE_RE.test(trimmed) || ROBLOX_KEEP_RE.test(trimmed)) {
+      flushNoise();
+      out.push(trimmed);
+      continue;
+    }
+
+    if (trimmed === lastInfoMsg) {
+      lastInfoCount += 1;
+    } else {
+      flushNoise();
+      lastInfoMsg = trimmed;
+      lastInfoCount = 1;
+    }
+  }
+  flushNoise();
+  return out;
+}
+
 function compressUnityDotnet(lines) {
   const out = [];
   let noiseOmitted = 0;
@@ -837,6 +928,9 @@ export function compressOutput(rawText, options = {}) {
       break;
     case 'lint':
       resultLines = compressLint(rawLines);
+      break;
+    case 'roblox':
+      resultLines = compressRoblox(rawLines);
       break;
     case 'unity-dotnet':
       resultLines = compressUnityDotnet(rawLines);

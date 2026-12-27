@@ -421,6 +421,7 @@
         <button type="button" class="tab" data-sample="go">go test</button>
         <button type="button" class="tab" data-sample="eslint">eslint</button>
         <button type="button" class="tab" data-sample="unity">unity</button>
+        <button type="button" class="tab" data-sample="roblox">roblox</button>
         <button type="button" class="tab" data-sample="gitlog">git log</button>
         <button type="button" class="tab" data-sample="snapshot">playwright</button>
         <button type="button" class="tab" data-sample="ndjson">ndjson</button>
@@ -594,6 +595,16 @@ const SAMPLES = {
     'NullReferenceException: Object reference not set to an instance of an object',
     '(Filename: Assets/Scripts/Player.cs Line: 55)',
     'Build FAILED.',
+  ].join('\n'),
+  roblox: [
+    ...Array.from({ length: 35 }, (_, i) => `2026-12-26T20:10:${String(i).padStart(2, '0')}.123Z,1.${i},2954,6 [FLog::LocalStorage] Save key=${i}`),
+    ...Array.from({ length: 20 }, () => '2026-12-26T20:11:00.000Z,20.0,2954,6 [FLog::Output] Heartbeat tick'),
+    '2026-12-26T20:11:01.000Z,21.0,2954,6 [FLog::Error] ReplicatedStorage.Combat.Hitbox:42: attempt to index nil with "Health"',
+    'Stack Begin',
+    "Script 'ReplicatedStorage.Combat.Hitbox', Line 42 - function applyDamage",
+    "Script 'ServerScriptService.GameLoop', Line 118",
+    'Stack End',
+    "Infinite yield possible on 'Workspace.Arena:WaitForChild(\"SpawnPad\")'",
   ].join('\n'),
   gitlog: Array.from({ length: 24 }, (_, i) => {
     const hash = `${(0x1000000 + i * 2654435).toString(16).padStart(7, '0')}`.repeat(6).slice(0, 40);

@@ -3,12 +3,13 @@
  * so Claude Code, Cursor, VS Code, and other MCP hosts can keep tool output lean.
  */
 
+import { readFileSync } from 'node:fs';
 import readline from 'node:readline';
 import { compressOutput, formatStatsLine } from './compressor.js';
 import { runCommand } from './runner.js';
-import { recordRun } from './stats.js';
+import { formatStatsReport, loadStats, recordRun } from './stats.js';
 
-const FORMATS = ['auto', 'pytest', 'cargo-test', 'js-test', 'go-test', 'lint', 'unity-dotnet', 'git-diff', 'git-log', 'git-status', 'search', 'snapshot', 'build', 'json-lines', 'generic'];
+const FORMATS = ['auto', 'pytest', 'cargo-test', 'js-test', 'go-test', 'lint', 'unity-dotnet', 'roblox', 'git-diff', 'git-log', 'git-status', 'search', 'snapshot', 'build', 'json-lines', 'generic'];
 
 const TOOLS = [
   {
@@ -44,6 +45,29 @@ const TOOLS = [
         maxLines: { type: 'number' },
       },
       required: ['text'],
+    },
+  },
+  {
+    name: 'compress_file',
+    description:
+      'Read and compress a log or output file on disk (e.g. Unity Editor.log, %LOCALAPPDATA%\\Roblox\\logs\\*.log, CI/crash logs) without loading the raw file into context.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Path to the log or text file to compress.' },
+        tailLines: { type: 'number', description: 'Optional number of trailing lines to read (default 4000).' },
+        format: { type: 'string', enum: FORMATS },
+        maxLines: { type: 'number' },
+      },
+      required: ['path'],
+    },
+  },
+  {
+    name: 'get_savings',
+    description: 'Show local lifetime token savings recorded by slim-ctx (no telemetry).',
+    inputSchema: {
+      type: 'object',
+      properties: {},
     },
   },
 ];
@@ -109,6 +133,48 @@ export async function handleRpcMessage(msg) {
         id,
         result: {
           content: [{ type: 'text', text: `${formatStatsLine(res)}\n\n${res.output}` }],
+        },
+      };
+    }
+
+    if (name === 'compress_file') {
+      if (!args.path || typeof args.path !== 'string') {
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: { isError: true, content: [{ type: 'text', text: 'Missing required "path" string.' }] },
+        };
+      }
+      let raw;
+      try {
+        raw = readFileSync(args.path, 'utf8');
+      } catch (err) {
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: { isError: true, content: [{ type: 'text', text: `Could not read file: ${err.message}` }] },
+        };
+      }
+      const tailLines = Number.isFinite(args.tailLines) && args.tailLines > 0 ? Math.floor(args.tailLines) : 4000;
+      const lines = raw.split(/\r?\n/);
+      const slice = lines.length > tailLines ? lines.slice(-tailLines).join('\n') : raw;
+      const res = compressOutput(slice, { format: args.format, maxLines: args.maxLines });
+      recordRun(res);
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: `${formatStatsLine(res)}\n\n${res.output}` }],
+        },
+      };
+    }
+
+    if (name === 'get_savings') {
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          content: [{ type: 'text', text: formatStatsReport(loadStats()) }],
         },
       };
     }

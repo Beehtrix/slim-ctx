@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -231,7 +231,30 @@ test('CLI preserves piped compression and JSON output', () => {
   }
 });
 
-test('MCP server responds to initialize, tools/list, and compress_text', async () => {
+test('compresses Roblox FLog and Studio Output while preserving Stack Begin/End and script errors', () => {
+  const robloxLog = [
+    ...Array.from({ length: 40 }, (_, i) => `2026-12-26T20:10:${String(i).padStart(2, '0')}.123Z,1.${i},2954,6 [FLog::LocalStorage] Save key=${i}`),
+    ...Array.from({ length: 20 }, () => '2026-12-26T20:11:00.000Z,20.0,2954,6 [FLog::Output] Heartbeat tick'),
+    '2026-12-26T20:11:01.000Z,21.0,2954,6 [FLog::Error] ReplicatedStorage.Combat.Hitbox:42: attempt to index nil with "Health"',
+    'Stack Begin',
+    "Script 'ReplicatedStorage.Combat.Hitbox', Line 42 - function applyDamage",
+    "Script 'ServerScriptService.GameLoop', Line 118",
+    'Stack End',
+    "Infinite yield possible on 'Workspace.Arena:WaitForChild(\"SpawnPad\")'",
+  ].join('\n');
+  const res = compressOutput(robloxLog);
+  assert.equal(res.format, 'roblox');
+  assert.ok(res.stats.savedPct > 75, `expected >75% saved, got ${res.stats.savedPct}%`);
+  assert.match(res.output, /internal FLog lines omitted/);
+  assert.match(res.output, /Heartbeat tick \(×20\)/);
+  assert.match(res.output, /attempt to index nil with "Health"/);
+  assert.match(res.output, /Stack Begin/);
+  assert.match(res.output, /Script 'ReplicatedStorage\.Combat\.Hitbox', Line 42/);
+  assert.match(res.output, /Stack End/);
+  assert.match(res.output, /Infinite yield possible/);
+});
+
+test('MCP server responds to initialize, tools/list, compress_text, compress_file, and get_savings', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-mcp-'));
   const prev = process.env.SLIM_CTX_STATS_PATH;
   process.env.SLIM_CTX_STATS_PATH = join(dir, 'stats.json');
@@ -242,7 +265,7 @@ test('MCP server responds to initialize, tools/list, and compress_text', async (
     const list = await handleRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     assert.deepEqual(
       list.result.tools.map((t) => t.name),
-      ['run_slim', 'compress_text'],
+      ['run_slim', 'compress_text', 'compress_file', 'get_savings'],
     );
 
     const call = await handleRpcMessage({
@@ -256,6 +279,40 @@ test('MCP server responds to initialize, tools/list, and compress_text', async (
     });
     assert.match(call.result.content[0].text, /ERROR: failed at main\.py:12/);
     assert.match(call.result.content[0].text, /repeated 29 more times/);
+
+    const logFile = join(dir, 'studio.log');
+    writeFileSync(
+      logFile,
+      [
+        ...Array.from({ length: 20 }, (_, i) => `2026-12-26T20:10:00.000Z,1.${i},12,6 [FLog::Graphics] frame ${i}`),
+        '2026-12-26T20:10:05.000Z,5.0,12,6 [FLog::Error] ServerScriptService.Main:10: boom',
+      ].join('\n'),
+    );
+    const fileCall = await handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: { name: 'compress_file', arguments: { path: logFile } },
+    });
+    assert.equal(fileCall.result.isError, undefined);
+    assert.match(fileCall.result.content[0].text, /\[slim-ctx:roblox\]/);
+    assert.match(fileCall.result.content[0].text, /ServerScriptService\.Main:10: boom/);
+
+    const missing = await handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 5,
+      method: 'tools/call',
+      params: { name: 'compress_file', arguments: { path: join(dir, 'missing.log') } },
+    });
+    assert.equal(missing.result.isError, true);
+
+    const savings = await handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 6,
+      method: 'tools/call',
+      params: { name: 'get_savings', arguments: {} },
+    });
+    assert.match(savings.result.content[0].text, /slim-ctx local stats \(2 runs\)/);
   } finally {
     if (prev === undefined) delete process.env.SLIM_CTX_STATS_PATH;
     else process.env.SLIM_CTX_STATS_PATH = prev;

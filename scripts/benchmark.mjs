@@ -164,6 +164,18 @@ export function buildFixtures() {
     `dist/bundle.min.js:1:${'a=b;'.repeat(120)}`,
   ].join('\n');
 
+  // 12. Roblox Studio FLog + Output stack trace
+  const robloxLog = [
+    ...Array.from({ length: 40 }, (_, i) => `2026-12-26T20:10:${String(i).padStart(2, '0')}.123Z,1.${i},2954,6 [FLog::LocalStorage] Save key=${i}`),
+    ...Array.from({ length: 20 }, () => '2026-12-26T20:11:00.000Z,20.0,2954,6 [FLog::Output] Heartbeat tick'),
+    '2026-12-26T20:11:01.000Z,21.0,2954,6 [FLog::Error] ReplicatedStorage.Combat.Hitbox:42: attempt to index nil with "Health"',
+    'Stack Begin',
+    "Script 'ReplicatedStorage.Combat.Hitbox', Line 42 - function applyDamage",
+    "Script 'ServerScriptService.GameLoop', Line 118",
+    'Stack End',
+    "Infinite yield possible on 'Workspace.Arena:WaitForChild(\"SpawnPad\")'",
+  ].join('\n');
+
   return [
     { name: 'pytest (120 pass, 1 fail)', raw: pytest },
     { name: 'cargo test (55 build, 140 pass, 1 fail)', raw: cargoTest },
@@ -173,6 +185,7 @@ export function buildFixtures() {
     { name: 'git diff (1 hunk, wide context)', raw: diffLines },
     { name: 'eslint (45 clean, 2 issues)', raw: lintOut },
     { name: 'unity / dotnet (60 imports, 2 err)', raw: unityLog },
+    { name: 'roblox (40 FLog, 20 ticks, stack)', raw: robloxLog },
     { name: 'rg search (18 hits + minified line)', raw: searchLog },
     { name: 'playwright snapshot (45 wrappers)', raw: snapLog },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
