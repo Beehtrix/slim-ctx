@@ -40,6 +40,11 @@ const OPENCODE_ENTRY = {
 
 const CODEX_TOML_RE = /\r?\n?\[mcp_servers\.(?:slim-ctx|"slim-ctx")\][\s\S]*?(?=\r?\n\[|$)/;
 const CODEX_TOML_BLOCK = `\n[mcp_servers.slim-ctx]\ncommand = "npx"\nargs = ["-y", "github:GreatJack12/slim-ctx", "--mcp"]\n`;
+const HOOK_COMMAND = 'npx -y github:GreatJack12/slim-ctx --hook';
+const HOOK_ENTRY = {
+  matcher: 'Bash',
+  hooks: [{ type: 'command', command: HOOK_COMMAND }],
+};
 
 function isProjectDir(cwd) {
   const normalized = resolve(cwd).toLowerCase().replace(/\\/g, '/');
@@ -91,6 +96,13 @@ export function getToolTargets({ home = homedir(), platform = process.platform, 
       detectPath: join(home, '.claude'),
       rootPath: ['mcpServers'],
       entry: MCP_ENTRY,
+    },
+    {
+      id: 'claude-hook',
+      name: 'Claude Code Auto-Wrap Hook',
+      kind: 'claude-hook',
+      configPath: join(home, '.claude', 'settings.json'),
+      detectPath: null, // opt-in via --target claude-hook
     },
     {
       id: 'claude-desktop',
@@ -344,8 +356,69 @@ function uninstallTomlTarget(target, { dryRun = false } = {}) {
   }
 }
 
+function isSlimCtxHook(entry) {
+  return (
+    entry &&
+    Array.isArray(entry.hooks) &&
+    entry.hooks.some((h) => typeof h?.command === 'string' && h.command.includes('slim-ctx') && h.command.includes('--hook'))
+  );
+}
+
+function installClaudeHook(target, { dryRun = false } = {}) {
+  let data;
+  try {
+    data = readJsonOrEmpty(target.configPath);
+  } catch (err) {
+    return { id: target.id, name: target.name, path: target.configPath, action: 'error', message: `Invalid JSON (left untouched): ${err.message}` };
+  }
+  const existing = Array.isArray(data?.hooks?.PreToolUse) ? data.hooks.PreToolUse : [];
+  if (existing.some(isSlimCtxHook)) {
+    return { id: target.id, name: target.name, path: target.configPath, action: 'unchanged' };
+  }
+  if (dryRun) {
+    return { id: target.id, name: target.name, path: target.configPath, action: 'would-update' };
+  }
+  try {
+    mkdirSync(dirname(target.configPath), { recursive: true });
+    if (existsSync(target.configPath)) {
+      copyFileSync(target.configPath, `${target.configPath}.bak`);
+    }
+    data.hooks = data.hooks && typeof data.hooks === 'object' ? data.hooks : {};
+    data.hooks.PreToolUse = [...existing, HOOK_ENTRY];
+    writeFileSync(target.configPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+    return { id: target.id, name: target.name, path: target.configPath, action: 'installed' };
+  } catch (err) {
+    return { id: target.id, name: target.name, path: target.configPath, action: 'error', message: err.message };
+  }
+}
+
+function uninstallClaudeHook(target, { dryRun = false } = {}) {
+  if (!existsSync(target.configPath)) {
+    return { id: target.id, name: target.name, path: target.configPath, action: 'not-found' };
+  }
+  let data;
+  try {
+    data = readJsonOrEmpty(target.configPath);
+  } catch (err) {
+    return { id: target.id, name: target.name, path: target.configPath, action: 'error', message: err.message };
+  }
+  const existing = Array.isArray(data?.hooks?.PreToolUse) ? data.hooks.PreToolUse : [];
+  const filtered = existing.filter((e) => !isSlimCtxHook(e));
+  if (filtered.length === existing.length) {
+    return { id: target.id, name: target.name, path: target.configPath, action: 'not-found' };
+  }
+  if (dryRun) {
+    return { id: target.id, name: target.name, path: target.configPath, action: 'would-remove' };
+  }
+  copyFileSync(target.configPath, `${target.configPath}.bak`);
+  data.hooks.PreToolUse = filtered;
+  writeFileSync(target.configPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  return { id: target.id, name: target.name, path: target.configPath, action: 'removed' };
+}
+
 function installTarget(target, { dryRun = false } = {}) {
   if (target.kind === 'toml') return installTomlTarget(target, { dryRun });
+  if (target.kind === 'claude-hook') return installClaudeHook(target, { dryRun });
 
   if (target.kind === 'skill') {
     try {
@@ -422,6 +495,7 @@ function installTarget(target, { dryRun = false } = {}) {
 
 function uninstallTarget(target, { dryRun = false } = {}) {
   if (target.kind === 'toml') return uninstallTomlTarget(target, { dryRun });
+  if (target.kind === 'claude-hook') return uninstallClaudeHook(target, { dryRun });
 
   if (target.kind === 'skill') {
     return { id: target.id, name: target.name, path: target.configPath, action: existsSync(target.configPath) ? 'manual-remove' : 'not-found' };

@@ -5,6 +5,7 @@ import { startMcpServer } from '../src/mcp.js';
 import { runInstall, runUninstall } from '../src/installer.js';
 import { formatStatsReport, loadStats, recordRun, resetStats } from '../src/stats.js';
 import { checkForUpdate, getCachedUpdateInfo, performUpdate } from '../src/updater.js';
+import { handlePreToolUseHook } from '../src/hook.js';
 
 function parseArgs(argv) {
   const opts = {
@@ -20,6 +21,7 @@ function parseArgs(argv) {
     json: false,
     raw: false,
     mcp: false,
+    hook: false,
     help: false,
     command: [],
   };
@@ -39,6 +41,8 @@ function parseArgs(argv) {
       afterDoubleDash = true;
     } else if (arg === '--mcp') {
       opts.mcp = true;
+    } else if (arg === '--hook') {
+      opts.hook = true;
     } else if (arg === '--dry-run') {
       opts.dryRun = true;
     } else if (arg === '--reset') {
@@ -93,14 +97,15 @@ function printHelp() {
   slim-ctx [options] -- <command>             Run a command and compress its output
   <command> | slim-ctx [options]              Compress piped stdout/stderr
   slim-ctx --mcp                              Start zero-dep stdio MCP server
+  slim-ctx --hook                             Claude Code PreToolUse Bash auto-wrap hook
 
 Installer targets (--target):
-  claude-code, claude-desktop, cursor, codex, gemini, antigravity, copilot,
-  vscode, vscode-user, windsurf, opencode, cline, roo-code, zed, lmstudio,
-  amazonq, skill, agy-skill
+  claude-code, claude-hook, claude-desktop, cursor, codex, gemini, antigravity,
+  copilot, vscode, vscode-user, windsurf, opencode, cline, roo-code, zed,
+  lmstudio, amazonq, skill, agy-skill
 
 Options:
-  -f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | git-diff | git-log | build | json-lines | generic
+  -f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | unity-dotnet | git-diff | git-log | build | json-lines | generic
   --max-lines <n>      Soft line cap for generic fallback (default: 120)
   --context <n>        Unchanged lines kept around git diff hunks (default: 2)
   --no-stats           Omit the token-savings header line
@@ -121,6 +126,17 @@ async function main() {
   if (opts.mcp) {
     startMcpServer();
     return;
+  }
+  if (opts.hook) {
+    const raw = await readStdin();
+    try {
+      const payload = JSON.parse(raw);
+      const out = handlePreToolUseHook(payload);
+      if (out) process.stdout.write(`${JSON.stringify(out)}\n`);
+    } catch {
+      // Never block a Claude Code tool call on malformed input.
+    }
+    process.exit(0);
   }
   if (opts.subcommand === 'init') {
     const { detected, results } = runInstall({ targetIds: opts.targets, dryRun: opts.dryRun });

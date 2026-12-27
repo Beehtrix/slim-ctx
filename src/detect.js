@@ -59,6 +59,15 @@ export function detectFormat(text) {
   }
 
   if (
+    /^\s*(?:Mono path\[0\]|Initialize engine version:|Start importing Assets\/|Refreshing native plugins|\[Physics::Module\])/m.test(sample) ||
+    /(?:error|warning) CS\d{4}:/m.test(sample) ||
+    (/Determining projects to restore\.\.\./m.test(sample) && /(?:Build (?:succeeded|FAILED)\.|Passed!\s+-\s+Failed:|Failed!\s+-\s+Failed:)/m.test(sample)) ||
+    /^(?:Passed|Failed)!\s+-\s+Failed:\s+\d+,\s+Passed:\s+\d+/m.test(sample)
+  ) {
+    return 'unity-dotnet';
+  }
+
+  if (
     /^\s*(?:Downloading|Compiling|Installing|Installed|Updating|Packing|Unpacking)\s+/m.test(sample) ||
     /^\s*error\[E\d+\]:/m.test(sample)
   ) {

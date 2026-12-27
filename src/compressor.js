@@ -484,6 +484,78 @@ function compressLint(lines) {
   return out;
 }
 
+function compressUnityDotnet(lines) {
+  const out = [];
+  let noiseOmitted = 0;
+
+  const flushNoise = () => {
+    if (noiseOmitted > 0) {
+      out.push(`... (${noiseOmitted} import/restore/boilerplate lines omitted)`);
+      noiseOmitted = 0;
+    }
+  };
+
+  const isKeepLine = (line) =>
+    /(?:error|warning) CS\d{4}:/i.test(line) ||
+    /Shader error in/i.test(line) ||
+    /(?:NullReference|Argument|InvalidOperation|MissingReference|IndexOutOfRange|Assertion)Exception/i.test(line) ||
+    /^(?:Build (?:succeeded|FAILED)\.|(?:Passed|Failed)!\s+-\s+Failed:|\s*\d+\s+(?:Warning|Error)\(s\)|Time Elapsed )/i.test(line) ||
+    ERROR_LINE_RE.test(line);
+
+  const isNoiseLine = (line) =>
+    /^\s*(?:Start importing |Done importing asset:|-> \(artifact id:|Refreshing native plugins|Unloading \d+|Total:\s+[\d.]+\s*ms|Reloading assemblies|Platform modules|Mono path\[|Mono config path|Initialize engine version|\[Subsystems\]|GfxDevice:|Renderer:|Vendor:|VRAM:|Determining projects to restore|All projects are up-to-date|Restored |Restore complete|Compressing |Updating assets|AssetDatabase|Begin MonoManager ReloadAssembly|End MonoManager ReloadAssembly)/i.test(
+      line,
+    ) ||
+    /^\s*Microsoft \(R\) Build Engine/i.test(line) ||
+    /^\s*Copyright \(C\) Microsoft Corporation/i.test(line) ||
+    /^\s*Build started /i.test(line);
+
+  for (const line of lines) {
+    if (isKeepLine(line)) {
+      flushNoise();
+      out.push(line);
+      continue;
+    }
+    if (isNoiseLine(line)) {
+      noiseOmitted += 1;
+      continue;
+    }
+    if (line.trim() === '' && noiseOmitted > 0) {
+      continue;
+    }
+    flushNoise();
+    out.push(line);
+  }
+  flushNoise();
+  return out;
+}
+
+function collapseTimestampedDuplicates(lines) {
+  const TS_PREFIX_RE = /^(?:\[?\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?\]?\s+|\[\d{2}:\d{2}:\d{2}\]\s+)/;
+  const keyOf = (line) => (ERROR_LINE_RE.test(line) ? null : line.replace(TS_PREFIX_RE, '').trim());
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    const key = keyOf(lines[i]);
+    if (!key) {
+      out.push(lines[i]);
+      i += 1;
+      continue;
+    }
+    let j = i + 1;
+    while (j < lines.length && keyOf(lines[j]) === key) j += 1;
+    const count = j - i;
+    out.push(lines[i]);
+    if (count > 2) {
+      out.push(`  ... (${count - 1} similar lines with different timestamps omitted)`);
+    } else if (count === 2) {
+      out.push(lines[i + 1]);
+    }
+    i = j;
+  }
+  return out;
+}
+
 function compressBuild(lines) {
   const out = [];
   let noiseOmitted = 0;
@@ -558,7 +630,7 @@ function compressJsonLines(lines) {
 }
 
 function compressGeneric(lines, maxLines) {
-  const deduped = collapseConsecutiveDuplicates(lines);
+  const deduped = collapseTimestampedDuplicates(collapseConsecutiveDuplicates(lines));
   if (deduped.length <= maxLines) return deduped;
 
   const headSize = Math.min(20, Math.floor(maxLines * 0.2));
@@ -628,6 +700,9 @@ export function compressOutput(rawText, options = {}) {
       break;
     case 'lint':
       resultLines = compressLint(rawLines);
+      break;
+    case 'unity-dotnet':
+      resultLines = compressUnityDotnet(rawLines);
       break;
     case 'build':
       resultLines = compressBuild(rawLines);

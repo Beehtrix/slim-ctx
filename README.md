@@ -32,7 +32,7 @@ You can also pipe straight into it: `docker logs api --tail 500 | slim-ctx`.
 
 ## Supported outputs
 
-`pytest` · `cargo test` · `vitest` · `jest` · `node --test` · `go test` · `tsc` · `eslint` · `ruff` · `git log` · `git diff` · build logs · NDJSON logs · generic fallback
+`pytest` · `cargo test` · `vitest` · `jest` · `node --test` · `go test` · `tsc` · `eslint` · `ruff` · `unity` / `dotnet` · `git log` · `git diff` · build logs · NDJSON logs · timestamped logs
 
 *(Measured live on `slim-ctx`'s own `npm test` run: `444 → 43 tokens (-90.3%)`, exit `0`.)*
 
@@ -42,10 +42,11 @@ You can also pipe straight into it: `docker logs api --tail 500 | slim-ctx`.
 ```bash
 npx github:GreatJack12/slim-ctx init --dry-run                     # preview edits first
 npx github:GreatJack12/slim-ctx init --target claude-code,skill    # pick specific targets
+npx github:GreatJack12/slim-ctx init --target claude-hook          # auto-wrap noisy Bash calls in Claude Code
 npx github:GreatJack12/slim-ctx uninstall                          # remove from AI configs
 ```
 
-Available `--target` values: `claude-code`, `claude-desktop`, `cursor`, `codex`, `gemini`, `antigravity`, `copilot`, `vscode`, `vscode-user`, `windsurf`, `opencode`, `cline`, `roo-code`, `zed`, `lmstudio`, `amazonq`, `skill`, `agy-skill`.
+Available `--target` values: `claude-code`, `claude-hook`, `claude-desktop`, `cursor`, `codex`, `gemini`, `antigravity`, `copilot`, `vscode`, `vscode-user`, `windsurf`, `opencode`, `cline`, `roo-code`, `zed`, `lmstudio`, `amazonq`, `skill`, `agy-skill`.
 </details>
 
 <details>
@@ -69,7 +70,7 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 <summary>All CLI flags</summary>
 
 ```text
--f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | git-diff | git-log | build | json-lines | generic
+-f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | unity-dotnet | git-diff | git-log | build | json-lines | generic
 --max-lines <n>      Soft line cap for generic fallback (default: 120)
 --context <n>        Unchanged lines kept around git diff hunks (default: 2)
 --no-stats           Omit the token-savings header line
@@ -77,6 +78,7 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 --raw                Pass output through uncompressed
 --reset              Clear saved local stats (with slim-ctx stats)
 --check              Check for updates without applying them
+--hook               Claude Code PreToolUse Bash auto-wrap hook
 --mcp                Start stdio MCP server
 ```
 </details>

@@ -137,6 +137,17 @@ export function buildFixtures() {
     '✖ 2 problems (1 error, 1 warning)',
   ].join('\n');
 
+  // 9. Unity Editor.log / C# build spam
+  const unityLog = [
+    'Mono path[0] = "C:/Unity/Editor/Data/Managed"',
+    'Initialize engine version: 6000.0.1f1',
+    ...Array.from({ length: 60 }, (_, i) => `Start importing Assets/Textures/tile_${i}.png using Guid(a1b2c3${i})`),
+    'Assets/Scripts/Player.cs(42,13): error CS0103: The name "jumpForce" does not exist in the current context',
+    'NullReferenceException: Object reference not set to an instance of an object',
+    '(Filename: Assets/Scripts/Player.cs Line: 55)',
+    'Build FAILED.',
+  ].join('\n');
+
   return [
     { name: 'pytest (120 pass, 1 fail)', raw: pytest },
     { name: 'cargo test (55 build, 140 pass, 1 fail)', raw: cargoTest },
@@ -145,6 +156,7 @@ export function buildFixtures() {
     { name: 'git log (30 commits)', raw: gitLog },
     { name: 'git diff (1 hunk, wide context)', raw: diffLines },
     { name: 'eslint (45 clean, 2 issues)', raw: lintOut },
+    { name: 'unity / dotnet (60 imports, 2 err)', raw: unityLog },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
   ];
 }

@@ -123,6 +123,38 @@ test('compresses tsc, eslint, and ruff lint output while keeping every diagnosti
   assert.match(ruffRes.output, /Found 2 errors\./);
 });
 
+test('compresses Unity Editor.log and dotnet build output while preserving CS errors and filename lines', () => {
+  const unity = [
+    'Mono path[0] = "C:/Unity/Editor/Data/Managed"',
+    'Initialize engine version: 6000.0.1f1',
+    ...Array.from({ length: 40 }, (_, i) => `Start importing Assets/Textures/tex_${i}.png using Guid(abc${i})`),
+    'Assets/Scripts/Player.cs(42,13): error CS0103: The name "jumpForce" does not exist in the current context',
+    'NullReferenceException: Object reference not set to an instance of an object',
+    '(Filename: Assets/Scripts/Player.cs Line: 55)',
+    'Build FAILED.',
+  ].join('\n');
+  const res = compressOutput(unity);
+  assert.equal(res.format, 'unity-dotnet');
+  assert.ok(res.stats.savedPct > 60, `expected >60% saved, got ${res.stats.savedPct}%`);
+  assert.match(res.output, /error CS0103/);
+  assert.match(res.output, /NullReferenceException/);
+  assert.match(res.output, /Assets\/Scripts\/Player\.cs Line: 55/);
+  assert.match(res.output, /Build FAILED\./);
+  assert.doesNotMatch(res.output, /tex_20\.png/);
+});
+
+test('generic fallback collapses repeated info lines with different timestamps while keeping errors', () => {
+  const log = [
+    ...Array.from({ length: 30 }, (_, i) => `2026-12-26T12:00:${String(i).padStart(2, '0')}Z INFO healthcheck ok`),
+    '2026-12-26T12:00:31Z ERROR database connection refused',
+    '2026-12-26T12:00:32Z INFO healthcheck ok',
+  ].join('\n');
+  const res = compressOutput(log);
+  assert.equal(res.format, 'generic');
+  assert.match(res.output, /similar lines with different timestamps omitted/);
+  assert.match(res.output, /database connection refused/);
+});
+
 test('CLI preserves piped compression and JSON output', () => {
   const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-cli-'));
   try {

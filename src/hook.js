@@ -1,0 +1,55 @@
+/**
+ * Claude Code PreToolUse hook helper.
+ *
+ * Automatically wraps noisy single shell commands with `slim-ctx -- <cmd>`
+ * while skipping pipes, redirections, chaining, watch/follow modes, and
+ * anything already wrapped. Never fails or blocks a tool call on bad input.
+ */
+
+const NOISY_COMMAND_RE =
+  /^(?:pytest|python(?:3)?\s+-m\s+pytest|cargo\s+(?:test|build|check|clippy)|go\s+(?:test|build|vet)|npm\s+(?:test|ci|install|i|run\s+(?:test|build|lint|typecheck))|pnpm\s+(?:test|install|build|lint)|yarn\s+(?:test|install|build|lint)|vitest|jest|mocha|playwright\s+test|eslint|ruff|tsc|dotnet\s+(?:build|test|restore)|docker\s+logs|git\s+(?:log|diff)|pip(?:3)?\s+install|uv\s+(?:sync|pip\s+install))\b/i;
+
+const UNSAFE_SHELL_RE = /[|><;&`\r\n]|\$\(/;
+const INTERACTIVE_OR_STREAM_RE = /(?:^|\s)(?:--watch|-w|--follow|-f|-it|--interactive|--ui|--open|--stat|--oneline|--name-only)(?:\s|$)/;
+
+/**
+ * Returns a rewritten command string wrapped with `slim-ctx --`, or `null`
+ * if the command should run untouched.
+ */
+export function rewriteCommandForHook(command, { bin = 'slim-ctx' } = {}) {
+  const raw = String(command ?? '').trim();
+  if (!raw) return null;
+  if (/^(?:slim-ctx|npx\s+(?:-y\s+)?github:GreatJack12\/slim-ctx)\b/i.test(raw)) return null;
+  if (UNSAFE_SHELL_RE.test(raw)) return null;
+  if (INTERACTIVE_OR_STREAM_RE.test(raw)) return null;
+  if (!NOISY_COMMAND_RE.test(raw)) return null;
+
+  return `${bin} -- ${raw}`;
+}
+
+/**
+ * Handles Claude Code PreToolUse hook JSON payload.
+ * Returns a JSON-serializable response object, or `null` to leave untouched.
+ */
+export function handlePreToolUseHook(payload, { bin = 'slim-ctx' } = {}) {
+  if (!payload || typeof payload !== 'object') return null;
+  if (payload.tool_name !== 'Bash') return null;
+  const toolInput = payload.tool_input;
+  if (!toolInput || typeof toolInput !== 'object' || typeof toolInput.command !== 'string') {
+    return null;
+  }
+
+  const rewritten = rewriteCommandForHook(toolInput.command, { bin });
+  if (!rewritten) return null;
+
+  return {
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'allow',
+      updatedInput: {
+        ...toolInput,
+        command: rewritten,
+      },
+    },
+  };
+}

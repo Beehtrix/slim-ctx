@@ -420,6 +420,7 @@
         <button type="button" class="tab" data-sample="cargo">cargo test</button>
         <button type="button" class="tab" data-sample="go">go test</button>
         <button type="button" class="tab" data-sample="eslint">eslint</button>
+        <button type="button" class="tab" data-sample="unity">unity</button>
         <button type="button" class="tab" data-sample="gitlog">git log</button>
         <button type="button" class="tab" data-sample="ndjson">ndjson</button>
       </div>
@@ -583,6 +584,15 @@ const SAMPLES = {
     '  87:5   warning  Unused variable "legacyToken"              @typescript-eslint/no-unused-vars',
     '',
     '✖ 2 problems (1 error, 1 warning)',
+  ].join('\n'),
+  unity: [
+    'Mono path[0] = "C:/Unity/Editor/Data/Managed"',
+    'Initialize engine version: 6000.0.1f1',
+    ...Array.from({ length: 45 }, (_, i) => `Start importing Assets/Textures/tile_${i}.png using Guid(a1b2c3${i})`),
+    'Assets/Scripts/Player.cs(42,13): error CS0103: The name "jumpForce" does not exist in the current context',
+    'NullReferenceException: Object reference not set to an instance of an object',
+    '(Filename: Assets/Scripts/Player.cs Line: 55)',
+    'Build FAILED.',
   ].join('\n'),
   gitlog: Array.from({ length: 24 }, (_, i) => {
     const hash = `${(0x1000000 + i * 2654435).toString(16).padStart(7, '0')}`.repeat(6).slice(0, 40);
