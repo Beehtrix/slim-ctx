@@ -148,6 +148,22 @@ export function buildFixtures() {
     'Build FAILED.',
   ].join('\n');
 
+  // 10. Playwright accessibility snapshot with empty generic wrapper divs
+  const snapLog = [
+    '- document [ref=e1]:',
+    ...Array.from({ length: 45 }, (_, i) => `  - generic [ref=e${i + 2}]:`),
+    '  - navigation [ref=e60]:',
+    '    - link "Docs" [ref=e61] [cursor=pointer]:',
+    '      - /url: https://example.com/docs?utm_source=email&utm_campaign=long_tracking_param_12345',
+    '  - button "Save changes" [ref=e62] [cursor=pointer]',
+  ].join('\n');
+
+  // 11. rg / grep search hits with repeated paths + minified bundle line
+  const searchLog = [
+    ...Array.from({ length: 18 }, (_, i) => `src/components/dashboard/panel.tsx:${i + 10}:  const token = getValue(${i});`),
+    `dist/bundle.min.js:1:${'a=b;'.repeat(120)}`,
+  ].join('\n');
+
   return [
     { name: 'pytest (120 pass, 1 fail)', raw: pytest },
     { name: 'cargo test (55 build, 140 pass, 1 fail)', raw: cargoTest },
@@ -157,6 +173,8 @@ export function buildFixtures() {
     { name: 'git diff (1 hunk, wide context)', raw: diffLines },
     { name: 'eslint (45 clean, 2 issues)', raw: lintOut },
     { name: 'unity / dotnet (60 imports, 2 err)', raw: unityLog },
+    { name: 'rg search (18 hits + minified line)', raw: searchLog },
+    { name: 'playwright snapshot (45 wrappers)', raw: snapLog },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
   ];
 }

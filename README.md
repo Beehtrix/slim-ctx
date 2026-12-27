@@ -32,7 +32,7 @@ You can also pipe straight into it: `docker logs api --tail 500 | slim-ctx`.
 
 ## Supported outputs
 
-`pytest` · `cargo test` · `vitest` · `jest` · `node --test` · `go test` · `tsc` · `eslint` · `ruff` · `unity` / `dotnet` · `git log` · `git diff` · build logs · NDJSON logs · timestamped logs
+`pytest` · `cargo test` · `vitest` · `jest` · `node --test` · `go test` · `tsc` · `eslint` · `ruff` · `unity` / `dotnet` · `git log` · `git diff` · `git status` · `rg`/`grep` · Playwright snapshots · build logs · NDJSON logs · timestamped logs
 
 *(Measured live on `slim-ctx`'s own `npm test` run: `444 → 43 tokens (-90.3%)`, exit `0`.)*
 
@@ -70,7 +70,7 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 <summary>All CLI flags</summary>
 
 ```text
--f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | unity-dotnet | git-diff | git-log | build | json-lines | generic
+-f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | unity-dotnet | git-diff | git-log | git-status | search | snapshot | build | json-lines | generic
 --max-lines <n>      Soft line cap for generic fallback (default: 120)
 --context <n>        Unchanged lines kept around git diff hunks (default: 2)
 --no-stats           Omit the token-savings header line

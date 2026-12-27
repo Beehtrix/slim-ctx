@@ -155,6 +155,65 @@ test('generic fallback collapses repeated info lines with different timestamps w
   assert.match(res.output, /database connection refused/);
 });
 
+test('compresses git status by stripping instructional hints and grouping sections', () => {
+  const status = [
+    'On branch main',
+    "Your branch is ahead of 'origin/main' by 1 commit.",
+    '  (use "git push" to publish your local commits)',
+    '',
+    'Changes to be committed:',
+    '  (use "git restore --staged <file>..." to unstage)',
+    '\tmodified:   src/app.js',
+    '',
+    'Changes not staged for commit:',
+    '  (use "git add <file>..." to update what will be committed)',
+    '  (use "git restore <file>..." to discard changes in working directory)',
+    '\tmodified:   README.md',
+    '',
+    'Untracked files:',
+    '  (use "git add <file>..." to include in what will be committed)',
+    ...Array.from({ length: 20 }, (_, i) => `\ttmp/artifact_${i}.log`),
+  ].join('\n');
+  const res = compressOutput(status);
+  assert.equal(res.format, 'git-status');
+  assert.match(res.output, /Staged \(1\):/);
+  assert.match(res.output, /Modified \(1\):/);
+  assert.match(res.output, /Untracked \(20\):/);
+  assert.match(res.output, /more untracked entries omitted/);
+  assert.doesNotMatch(res.output, /use "git add/);
+});
+
+test('compresses rg/grep search output by grouping by file and truncating minified lines', () => {
+  const lines = [
+    ...Array.from({ length: 14 }, (_, i) => `src/components/dashboard/panel.tsx:${i + 10}:  const token = getValue(${i});`),
+    `dist/bundle.min.js:1:${'a=b;'.repeat(120)}`,
+  ].join('\n');
+  const res = compressOutput(lines);
+  assert.equal(res.format, 'search');
+  assert.ok(res.stats.savedPct > 45, `expected >45% saved, got ${res.stats.savedPct}%`);
+  assert.match(res.output, /src\/components\/dashboard\/panel\.tsx \(14\)/);
+  assert.match(res.output, /4 more matches in this file omitted/);
+  assert.match(res.output, /minified\/long line truncated/);
+});
+
+test('compresses Playwright accessibility snapshots while preserving interactive refs and labels', () => {
+  const snap = [
+    '- document [ref=e1]:',
+    ...Array.from({ length: 30 }, (_, i) => `  - generic [ref=e${i + 2}]:`),
+    '  - navigation [ref=e50]:',
+    '    - link "Sign in" [ref=e51] [cursor=pointer]:',
+    '      - /url: https://example.com/login?utm_source=newsletter&utm_campaign=very_long_tracking_id',
+    '  - button "Submit order" [ref=e52] [cursor=pointer]',
+  ].join('\n');
+  const res = compressOutput(snap);
+  assert.equal(res.format, 'snapshot');
+  assert.ok(res.stats.savedPct > 55, `expected >55% saved, got ${res.stats.savedPct}%`);
+  assert.match(res.output, /link "Sign in" \[ref=e51\]/);
+  assert.match(res.output, /button "Submit order" \[ref=e52\]/);
+  assert.match(res.output, /empty wrapper nodes omitted/);
+  assert.doesNotMatch(res.output, /utm_campaign/);
+});
+
 test('CLI preserves piped compression and JSON output', () => {
   const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-cli-'));
   try {

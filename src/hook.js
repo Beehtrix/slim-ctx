@@ -7,7 +7,7 @@
  */
 
 const NOISY_COMMAND_RE =
-  /^(?:pytest|python(?:3)?\s+-m\s+pytest|cargo\s+(?:test|build|check|clippy)|go\s+(?:test|build|vet)|npm\s+(?:test|ci|install|i|run\s+(?:test|build|lint|typecheck))|pnpm\s+(?:test|install|build|lint)|yarn\s+(?:test|install|build|lint)|vitest|jest|mocha|playwright\s+test|eslint|ruff|tsc|dotnet\s+(?:build|test|restore)|docker\s+logs|git\s+(?:log|diff)|pip(?:3)?\s+install|uv\s+(?:sync|pip\s+install))\b/i;
+  /^(?:(?:pytest|python(?:3)?\s+-m\s+pytest|cargo\s+(?:test|build|check|clippy)|go\s+(?:test|build|vet)|npm\s+(?:test|ci|install|i|run\s+(?:test|build|lint|typecheck))|pnpm\s+(?:test|install|build|lint)|yarn\s+(?:test|install|build|lint)|vitest|jest|mocha|playwright\s+test|eslint|ruff|tsc|dotnet\s+(?:build|test|restore)|docker\s+logs|git\s+(?:log|diff|status)|pip(?:3)?\s+install|uv\s+(?:sync|pip\s+install))\b|(?:rg|grep\s+-r)\s+)/i;
 
 const UNSAFE_SHELL_RE = /[|><;&`\r\n]|\$\(/;
 const INTERACTIVE_OR_STREAM_RE = /(?:^|\s)(?:--watch|-w|--follow|-f|-it|--interactive|--ui|--open|--stat|--oneline|--name-only)(?:\s|$)/;

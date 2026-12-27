@@ -18,6 +18,32 @@ export function detectFormat(text) {
   }
 
   if (
+    /^On branch \S+/m.test(sample) &&
+    /(?:Changes to be committed:|Changes not staged for commit:|Untracked files:|nothing to commit, working tree clean)/m.test(sample)
+  ) {
+    return 'git-status';
+  }
+
+  // Playwright / browser accessibility tree snapshots (`- role "label" [ref=e12]:`)
+  if (
+    (sample.match(/^\s*-\s+(?:generic|document|main|navigation|button|link|heading|textbox|region|list|listitem|group|img|paragraph)\b.*\[ref=[^\]]+\]/gm) || []).length >= 3
+  ) {
+    return 'snapshot';
+  }
+
+  // Broad grep / rg / findstr output with repeated `path:line:text` lines (skip ISO timestamps!)
+  const searchLines = sample
+    .split('\n')
+    .filter(
+      (l) =>
+        !/^\s*\[?\d{4}-\d{2}-\d{2}[T ]/.test(l) &&
+        /^(?:[A-Za-z]:\\)?(?:[\w.-]+[\\/])*[\w.-]+\.[A-Za-z0-9]+:\d+:(?:\d+:)?\s*.+/.test(l),
+    );
+  if (searchLines.length >= 6 && !/^diff --git /m.test(sample) && !/error TS\d+:/m.test(sample) && !/:\d+:\d+:\s+[A-Z]{1,4}\d{3,4}\b/m.test(sample)) {
+    return 'search';
+  }
+
+  if (
     /=== test session starts ===/i.test(sample) ||
     (/::test_/m.test(sample) && /\b(PASSED|FAILED)\b/m.test(sample)) ||
     /short test summary info/i.test(sample)

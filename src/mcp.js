@@ -8,7 +8,7 @@ import { compressOutput, formatStatsLine } from './compressor.js';
 import { runCommand } from './runner.js';
 import { recordRun } from './stats.js';
 
-const FORMATS = ['auto', 'pytest', 'cargo-test', 'js-test', 'go-test', 'lint', 'unity-dotnet', 'git-diff', 'git-log', 'build', 'json-lines', 'generic'];
+const FORMATS = ['auto', 'pytest', 'cargo-test', 'js-test', 'go-test', 'lint', 'unity-dotnet', 'git-diff', 'git-log', 'git-status', 'search', 'snapshot', 'build', 'json-lines', 'generic'];
 
 const TOOLS = [
   {

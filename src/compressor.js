@@ -282,6 +282,134 @@ function compressGitDiff(lines, contextLines = 2) {
   return out;
 }
 
+function compressGitStatus(lines) {
+  const out = [];
+  const sections = { staged: [], modified: [], untracked: [], conflicts: [] };
+  let mode = null;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (/^On branch /i.test(trimmed) || /^HEAD detached/i.test(trimmed)) {
+      out.push(trimmed);
+      continue;
+    }
+    if (/^Your branch /i.test(trimmed)) {
+      out.push(trimmed);
+      continue;
+    }
+    if (/^Changes to be committed:/i.test(trimmed)) { mode = 'staged'; continue; }
+    if (/^Unmerged paths:/i.test(trimmed)) { mode = 'conflicts'; continue; }
+    if (/^Changes not staged for commit:/i.test(trimmed)) { mode = 'modified'; continue; }
+    if (/^Untracked files:/i.test(trimmed)) { mode = 'untracked'; continue; }
+    if (/^nothing to commit/i.test(trimmed)) { out.push(trimmed); continue; }
+    // Drop git's instructional `(use "git ...")` hints
+    if (/^\(use "git /i.test(trimmed)) continue;
+    if (mode) {
+      sections[mode].push(trimmed);
+    } else {
+      out.push(trimmed);
+    }
+  }
+
+  const pushSection = (label, items, maxShow = 25) => {
+    if (items.length === 0) return;
+    out.push(`${label} (${items.length}):`);
+    for (const item of items.slice(0, maxShow)) {
+      out.push(`  ${item}`);
+    }
+    if (items.length > maxShow) {
+      out.push(`  ... (${items.length - maxShow} more ${label.toLowerCase()} entries omitted)`);
+    }
+  };
+
+  pushSection('Staged', sections.staged);
+  pushSection('Conflicts', sections.conflicts, 50);
+  pushSection('Modified', sections.modified);
+  pushSection('Untracked', sections.untracked, 15);
+  return out;
+}
+
+function compressSearch(lines) {
+  const groups = new Map();
+  const extra = [];
+  let truncatedLong = 0;
+  const MAX_MATCH_CHARS = 160;
+
+  for (const line of lines) {
+    const m = line.match(/^((?:[A-Za-z]:\\)?[^\s:][^:]*):(\d+(?::\d+)?):(.*)$/);
+    if (!m) {
+      if (line.trim()) extra.push(line);
+      continue;
+    }
+    const [, file, loc, rawBody] = m;
+    let body = rawBody.trim();
+    if (body.length > MAX_MATCH_CHARS) {
+      body = `${body.slice(0, MAX_MATCH_CHARS)}… [minified/long line truncated]`;
+      truncatedLong += 1;
+    }
+    if (!groups.has(file)) groups.set(file, []);
+    groups.get(file).push(`  :${loc}: ${body}`);
+  }
+
+  const out = [];
+  const entries = [...groups.entries()];
+  const MAX_PER_FILE = 10;
+  for (const [file, matches] of entries) {
+    out.push(`${file} (${matches.length})`);
+    for (const match of matches.slice(0, MAX_PER_FILE)) {
+      out.push(match);
+    }
+    if (matches.length > MAX_PER_FILE) {
+      out.push(`  ... (${matches.length - MAX_PER_FILE} more matches in this file omitted)`);
+    }
+  }
+  if (truncatedLong > 0) {
+    out.push(`... (${truncatedLong} long/minified line${truncatedLong === 1 ? '' : 's'} truncated)`);
+  }
+  if (extra.length > 0) {
+    out.push(...collapseConsecutiveDuplicates(extra));
+  }
+  return out;
+}
+
+function compressSnapshot(lines) {
+  const out = [];
+  let omittedWrappers = 0;
+  const NOISE_ROLE_RE = /^-\s+(?:generic|none|presentation|group|separator|img|figure)(?:\s+\[ref=[^\]]+\])?:?\s*$/i;
+  const KEEP_ROLE_RE = /^-\s+(?:button|link|heading|textbox|searchbox|combobox|checkbox|radio|switch|tab|menuitem|option|alert|status|dialog|main|banner|navigation|form|table|row|cell|columnheader)\b/i;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    // Strip empty structural wrapper divs (e.g. `- generic [ref=e42]:`)
+    if (NOISE_ROLE_RE.test(trimmed)) {
+      omittedWrappers += 1;
+      continue;
+    }
+    // Strip noisy tracking query params from `- /url:` entries
+    if (/^-\s+\/url:\s+/i.test(trimmed)) {
+      const cleanedUrl = trimmed.replace(/\?.*$/, '?…');
+      out.push(line.replace(trimmed, cleanedUrl));
+      continue;
+    }
+    // Collapse unlabelled long static text clutter while keeping interactive elements & headings
+    if (KEEP_ROLE_RE.test(trimmed) || trimmed.includes('[ref=')) {
+      out.push(line.replace(/\s+\[cursor=pointer\]/g, ''));
+      continue;
+    }
+    if (/^-\s+text:/i.test(trimmed) && trimmed.length > 140) {
+      out.push(line.replace(trimmed, `${trimmed.slice(0, 140)}…`));
+      continue;
+    }
+    out.push(line);
+  }
+  if (omittedWrappers > 0) {
+    out.push(`... (${omittedWrappers} empty wrapper nodes omitted)`);
+  }
+  return out;
+}
+
 function compressGitLog(lines) {
   const out = [];
   let hash = '';
@@ -691,6 +819,15 @@ export function compressOutput(rawText, options = {}) {
       break;
     case 'git-diff':
       resultLines = compressGitDiff(rawLines, contextLines);
+      break;
+    case 'git-status':
+      resultLines = compressGitStatus(rawLines);
+      break;
+    case 'search':
+      resultLines = compressSearch(rawLines);
+      break;
+    case 'snapshot':
+      resultLines = compressSnapshot(rawLines);
       break;
     case 'git-log':
       resultLines = compressGitLog(rawLines);

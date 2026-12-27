@@ -19,6 +19,8 @@ test('rewriteCommandForHook wraps noisy single commands and skips unsafe/already
   assert.equal(rewriteCommandForHook('dotnet build'), 'slim-ctx -- dotnet build');
   assert.equal(rewriteCommandForHook('git log -n 30'), 'slim-ctx -- git log -n 30');
   assert.equal(rewriteCommandForHook('docker logs api --tail 500'), 'slim-ctx -- docker logs api --tail 500');
+  assert.equal(rewriteCommandForHook('git status'), 'slim-ctx -- git status');
+  assert.equal(rewriteCommandForHook('rg "TODO" src/'), 'slim-ctx -- rg "TODO" src/');
 
   // Must leave these untouched
   assert.equal(rewriteCommandForHook('slim-ctx -- pytest -v'), null);
