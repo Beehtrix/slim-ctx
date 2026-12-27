@@ -6,6 +6,7 @@ import { runInstall, runUninstall } from '../src/installer.js';
 import { formatStatsReport, loadStats, recordRun, resetStats } from '../src/stats.js';
 import { checkForUpdate, getCachedUpdateInfo, performUpdate } from '../src/updater.js';
 import { handlePreToolUseHook } from '../src/hook.js';
+import { formatDoctorReport, runDoctor } from '../src/doctor.js';
 
 function parseArgs(argv) {
   const opts = {
@@ -33,7 +34,7 @@ function parseArgs(argv) {
       opts.command.push(arg);
       continue;
     }
-    if (i === 0 && ['init', 'install', 'uninstall', 'stats', 'update'].includes(arg)) {
+    if (i === 0 && ['init', 'install', 'uninstall', 'stats', 'update', 'doctor'].includes(arg)) {
       opts.subcommand = arg === 'install' ? 'init' : arg;
       continue;
     }
@@ -93,6 +94,7 @@ function printHelp() {
   slim-ctx init [--dry-run] [--target <ids>]  Auto-install into detected AI tools
   slim-ctx uninstall [--dry-run]              Remove slim-ctx from AI tool configs
   slim-ctx stats [--json] [--reset]           Show local lifetime token savings
+  slim-ctx doctor [--json]                    Check detected AI tools, PATH, hook & updates
   slim-ctx update [--check] [--json]          Check GitHub and refresh cached copy
   slim-ctx [options] -- <command>             Run a command and compress its output
   <command> | slim-ctx [options]              Compress piped stdout/stderr
@@ -163,6 +165,11 @@ async function main() {
     process.exit(0);
   }
 
+  if (opts.subcommand === 'doctor') {
+    const report = runDoctor();
+    console.log(opts.json ? JSON.stringify(report, null, 2) : formatDoctorReport(report));
+    process.exit(0);
+  }
   if (opts.subcommand === 'stats') {
     if (opts.reset) {
       resetStats();

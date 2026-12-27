@@ -25,6 +25,7 @@ npm install -g github:GreatJack12/slim-ctx
 ```bash
 slim-ctx -- npm test       # wrap any command (keeps exit code; add --raw to skip)
 slim-ctx stats             # view local token savings (no telemetry)
+slim-ctx doctor            # check detected AI tools, PATH, hook & updates
 slim-ctx update            # check GitHub and update to the latest commit
 ```
 
