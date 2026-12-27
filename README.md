@@ -8,7 +8,7 @@ Cuts passing tests, progress bars, and filler out of command output so your AI c
 
 ## Quick start
 
-**1. Add to your AI tool** (Claude Code, Claude Desktop, Cursor, Gemini CLI, Antigravity, VS Code, Windsurf):
+**1. Add to your AI tool** (auto-detects 18 tools: Claude Code, Claude Desktop, Cursor, Codex CLI, Gemini CLI, Antigravity, Copilot CLI, VS Code, Windsurf, OpenCode, Cline, Roo Code, Zed, LM Studio, Amazon Q):
 
 ```bash
 npx github:GreatJack12/slim-ctx init
@@ -45,7 +45,7 @@ npx github:GreatJack12/slim-ctx init --target claude-code,skill    # pick specif
 npx github:GreatJack12/slim-ctx uninstall                          # remove from AI configs
 ```
 
-Available `--target` values: `claude-code`, `claude-desktop`, `cursor`, `gemini`, `antigravity`, `vscode`, `windsurf`, `skill`, `agy-skill`.
+Available `--target` values: `claude-code`, `claude-desktop`, `cursor`, `codex`, `gemini`, `antigravity`, `copilot`, `vscode`, `vscode-user`, `windsurf`, `opencode`, `cline`, `roo-code`, `zed`, `lmstudio`, `amazonq`, `skill`, `agy-skill`.
 </details>
 
 <details>
