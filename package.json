@@ -1,9 +1,21 @@
 {
   "name": "slim-ctx",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Zero-dependency command output compressor for AI coding agents. Cuts noisy test, build, git, and log output while keeping every error, path, line number, and summary.",
   "type": "module",
   "license": "MIT",
+  "author": "GreatJack12",
+  "homepage": "https://greatjack12.github.io/slim-ctx/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GreatJack12/slim-ctx.git"
+  },
+  "bugs": {
+    "url": "https://github.com/GreatJack12/slim-ctx/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "files": [
     "bin",
     "src",

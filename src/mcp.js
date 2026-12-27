@@ -63,7 +63,7 @@ export async function handleRpcMessage(msg) {
       result: {
         protocolVersion: params?.protocolVersion || '2024-11-05',
         capabilities: { tools: {} },
-        serverInfo: { name: 'slim-ctx', version: '1.0.0' },
+        serverInfo: { name: 'slim-ctx', version: '1.1.0' },
       },
     };
   }
