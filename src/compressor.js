@@ -848,8 +848,42 @@ function compressJsonLines(lines) {
   return out;
 }
 
+const GENERIC_PASS_RE = /^(?:.*\b(?:tests?|checks?|assertions?|specs?|validations?)\s+passed\.?(?:\s*\(.*\))?|(?:PASS|OK)(?:\s+.*)?)$/i;
+const GENERIC_KEEP_RE = /\b(?:fail(?:ed|ure)?|error|exception|assert(?:ion)?|warn(?:ing)?|skip(?:ped)?|0 passed|0 failed)\b/i;
+
+function collapsePassingStatusLines(lines) {
+  const out = [];
+  let run = [];
+  const flush = () => {
+    if (run.length >= 4) {
+      out.push(`... (${run.length} passing lines omitted)`);
+    } else {
+      out.push(...run);
+    }
+    run = [];
+  };
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (
+      trimmed &&
+      GENERIC_PASS_RE.test(trimmed) &&
+      !ERROR_LINE_RE.test(trimmed) &&
+      !GENERIC_KEEP_RE.test(trimmed)
+    ) {
+      run.push(line);
+    } else {
+      flush();
+      out.push(line);
+    }
+  }
+  flush();
+  return out;
+}
+
 function compressGeneric(lines, maxLines) {
-  const deduped = collapseTimestampedDuplicates(collapseConsecutiveDuplicates(lines));
+  const deduped = collapsePassingStatusLines(
+    collapseTimestampedDuplicates(collapseConsecutiveDuplicates(lines)),
+  );
   if (deduped.length <= maxLines) return deduped;
 
   const headSize = Math.min(20, Math.floor(maxLines * 0.2));

@@ -265,7 +265,7 @@ test('MCP server responds to initialize, tools/list, compress_text, compress_fil
     const list = await handleRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     assert.deepEqual(
       list.result.tools.map((t) => t.name),
-      ['run_slim', 'compress_text', 'compress_file', 'get_savings'],
+      ['run_slim', 'compress_text', 'compress_file', 'expand_output', 'get_savings'],
     );
 
     const call = await handleRpcMessage({

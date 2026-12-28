@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { handleRpcMessage } from '../src/mcp.js';
+
+test('initialize reports v1.3.0 and tools/list exposes expand_output', async () => {
+  const init = await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+  assert.equal(init.result.serverInfo.version, '1.3.0');
+
+  const list = await handleRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+  const names = list.result.tools.map((t) => t.name);
+  assert.deepEqual(names, ['run_slim', 'compress_text', 'compress_file', 'expand_output', 'get_savings']);
+});
+
+test('compress_text buffers raw output and expand_output searches and slices omitted lines', async () => {
+  const lines = [];
+  for (let i = 1; i <= 12; i += 1) {
+    lines.push(`Module ${i} tests passed`);
+  }
+  lines.push('AssertionError: expected 200 to equal 401');
+  const raw = lines.join('\n');
+
+  const compressed = await handleRpcMessage({
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'tools/call',
+    params: { name: 'compress_text', arguments: { text: raw } },
+  });
+  const text = compressed.result.content[0].text;
+  assert.match(text, /\.\.\. \(12 passing lines omitted\)/);
+  assert.match(text, /AssertionError: expected 200 to equal 401/);
+  const match = /raw: (run-\d+)/.exec(text);
+  assert.ok(match, 'compressed output should include raw run id hint');
+  const rawId = match[1];
+
+  const searched = await handleRpcMessage({
+    jsonrpc: '2.0',
+    id: 4,
+    method: 'tools/call',
+    params: { name: 'expand_output', arguments: { id: rawId, query: 'Module 7' } },
+  });
+  assert.match(searched.result.content[0].text, /7: Module 7 tests passed/);
+
+  const sliced = await handleRpcMessage({
+    jsonrpc: '2.0',
+    id: 5,
+    method: 'tools/call',
+    params: { name: 'expand_output', arguments: { id: rawId, startLine: 11, endLine: 13 } },
+  });
+  assert.match(sliced.result.content[0].text, /11: Module 11 tests passed/);
+  assert.match(sliced.result.content[0].text, /13: AssertionError: expected 200 to equal 401/);
+
+  const missing = await handleRpcMessage({
+    jsonrpc: '2.0',
+    id: 6,
+    method: 'tools/call',
+    params: { name: 'expand_output', arguments: { id: 'run-999999' } },
+  });
+  assert.equal(missing.result.isError, true);
+  assert.match(missing.result.content[0].text, /Unknown raw run id/);
+});
+
+test('compress_file reads only the trailing chunk of a large file', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slim-ctx-mcp-'));
+  const filePath = path.join(dir, 'big.log');
+  try {
+    const padding = 'INFO old noise line\n'.repeat(200);
+    const tail = [
+      'Module A tests passed',
+      'Module B tests passed',
+      'Module C tests passed',
+      'Module D tests passed',
+      'Error: final failure marker',
+    ].join('\n');
+    fs.writeFileSync(filePath, padding + tail, 'utf8');
+
+    const res = await handleRpcMessage({
+      jsonrpc: '2.0',
+      id: 7,
+      method: 'tools/call',
+      params: { name: 'compress_file', arguments: { path: filePath, tailLines: 5 } },
+    });
+    const out = res.result.content[0].text;
+    assert.match(out, /Error: final failure marker/);
+    assert.doesNotMatch(out, /old noise line/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

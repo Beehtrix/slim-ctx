@@ -13,6 +13,10 @@ const BIN = resolve(ROOT, 'bin/slim-ctx.mjs');
 
 test('rewriteCommandForHook wraps noisy single commands and skips unsafe/already-wrapped ones', () => {
   assert.equal(rewriteCommandForHook('pytest -v'), 'slim-ctx -- pytest -v');
+  assert.equal(rewriteCommandForHook('uv run pytest -q tests/'), 'slim-ctx -- uv run pytest -q tests/');
+  assert.equal(rewriteCommandForHook('bun test'), 'slim-ctx -- bun test');
+  assert.equal(rewriteCommandForHook('deno test'), 'slim-ctx -- deno test');
+  assert.equal(rewriteCommandForHook('mypy src/'), 'slim-ctx -- mypy src/');
   assert.equal(rewriteCommandForHook('cargo test'), 'slim-ctx -- cargo test');
   assert.equal(rewriteCommandForHook('go test ./...'), 'slim-ctx -- go test ./...');
   assert.equal(rewriteCommandForHook('npm test'), 'slim-ctx -- npm test');

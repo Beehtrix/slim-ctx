@@ -3,13 +3,63 @@
  * so Claude Code, Cursor, VS Code, and other MCP hosts can keep tool output lean.
  */
 
-import { readFileSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import readline from 'node:readline';
 import { compressOutput, formatStatsLine } from './compressor.js';
 import { runCommand } from './runner.js';
 import { formatStatsReport, loadStats, recordRun } from './stats.js';
 
 const FORMATS = ['auto', 'pytest', 'cargo-test', 'js-test', 'go-test', 'lint', 'unity-dotnet', 'roblox', 'git-diff', 'git-log', 'git-status', 'search', 'snapshot', 'build', 'json-lines', 'generic'];
+const MAX_RAW_ENTRIES = 5;
+const MAX_RAW_BYTES = 2 * 1024 * 1024;
+const MAX_EXPAND_LINES = 200;
+
+const rawHistory = new Map();
+let rawCounter = 0;
+
+function saveRawOutput(rawText, meta = {}) {
+  rawCounter += 1;
+  const id = `run-${rawCounter}`;
+  const text = String(rawText ?? '');
+  const capped = text.length > MAX_RAW_BYTES ? text.slice(-MAX_RAW_BYTES) : text;
+  rawHistory.set(id, { text: capped, truncated: text.length > MAX_RAW_BYTES, meta });
+  while (rawHistory.size > MAX_RAW_ENTRIES) {
+    const oldest = rawHistory.keys().next().value;
+    rawHistory.delete(oldest);
+  }
+  return id;
+}
+
+function readTailFile(filePath, tailLines, maxBytes = MAX_RAW_BYTES) {
+  const fd = openSync(filePath, 'r');
+  try {
+    const { size } = fstatSync(fd);
+    const readLen = Math.min(size, maxBytes);
+    const start = Math.max(0, size - readLen);
+    const buf = Buffer.allocUnsafe(readLen);
+    let offset = 0;
+    while (offset < readLen) {
+      const n = readSync(fd, buf, offset, readLen - offset, start + offset);
+      if (n <= 0) break;
+      offset += n;
+    }
+    let text = buf.subarray(0, offset).toString('utf8');
+    if (start > 0) {
+      // Drop a potentially split leading line when seeking into the middle of a file.
+      const nl = text.indexOf('\n');
+      if (nl !== -1) text = text.slice(nl + 1);
+    }
+    const lines = text.split(/\r?\n/);
+    return lines.length > tailLines ? lines.slice(-tailLines).join('\n') : text;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function expandHint(res, rawId) {
+  if (!rawId || res.compressedLines >= res.rawLines) return '';
+  return ` · raw: ${rawId} (use expand_output to inspect)`;
+}
 
 const TOOLS = [
   {
@@ -63,6 +113,20 @@ const TOOLS = [
     },
   },
   {
+    name: 'expand_output',
+    description:
+      'Inspect omitted lines from a recent slim-ctx run (in-memory ring buffer of the last 5 runs) by searching or slicing a line range without re-running the command.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Optional raw run id (e.g. "run-1"); defaults to the most recent run.' },
+        query: { type: 'string', description: 'Optional case-insensitive text search across raw lines (returns matches with 2 lines of context).' },
+        startLine: { type: 'number', description: 'Optional 1-based start line for slicing raw output.' },
+        endLine: { type: 'number', description: 'Optional 1-based end line (max 200 lines returned per call).' },
+      },
+    },
+  },
+  {
     name: 'get_savings',
     description: 'Show local lifetime token savings recorded by slim-ctx (no telemetry).',
     inputSchema: {
@@ -87,7 +151,7 @@ export async function handleRpcMessage(msg) {
       result: {
         protocolVersion: params?.protocolVersion || '2024-11-05',
         capabilities: { tools: {} },
-        serverInfo: { name: 'slim-ctx', version: '1.2.0' },
+        serverInfo: { name: 'slim-ctx', version: '1.3.0' },
       },
     };
   }
@@ -114,25 +178,28 @@ export async function handleRpcMessage(msg) {
       }
       const run = await runCommand([args.command], { cwd: args.cwd });
       const res = compressOutput(run.output, { format: args.format, maxLines: args.maxLines });
+      const rawId = saveRawOutput(run.output, { command: args.command });
       recordRun(res);
       return {
         jsonrpc: '2.0',
         id,
         result: {
           isError: run.exitCode !== 0,
-          content: [{ type: 'text', text: `${formatStatsLine(res, run.exitCode)}\n\n${res.output}` }],
+          content: [{ type: 'text', text: `${formatStatsLine(res, run.exitCode)}${expandHint(res, rawId)}\n\n${res.output}` }],
         },
       };
     }
 
     if (name === 'compress_text') {
-      const res = compressOutput(String(args.text ?? ''), { format: args.format, maxLines: args.maxLines });
+      const rawText = String(args.text ?? '');
+      const res = compressOutput(rawText, { format: args.format, maxLines: args.maxLines });
+      const rawId = saveRawOutput(rawText, { format: res.format });
       recordRun(res);
       return {
         jsonrpc: '2.0',
         id,
         result: {
-          content: [{ type: 'text', text: `${formatStatsLine(res)}\n\n${res.output}` }],
+          content: [{ type: 'text', text: `${formatStatsLine(res)}${expandHint(res, rawId)}\n\n${res.output}` }],
         },
       };
     }
@@ -145,9 +212,10 @@ export async function handleRpcMessage(msg) {
           result: { isError: true, content: [{ type: 'text', text: 'Missing required "path" string.' }] },
         };
       }
-      let raw;
+      const tailLines = Number.isFinite(args.tailLines) && args.tailLines > 0 ? Math.floor(args.tailLines) : 4000;
+      let slice;
       try {
-        raw = readFileSync(args.path, 'utf8');
+        slice = readTailFile(args.path, tailLines);
       } catch (err) {
         return {
           jsonrpc: '2.0',
@@ -155,17 +223,67 @@ export async function handleRpcMessage(msg) {
           result: { isError: true, content: [{ type: 'text', text: `Could not read file: ${err.message}` }] },
         };
       }
-      const tailLines = Number.isFinite(args.tailLines) && args.tailLines > 0 ? Math.floor(args.tailLines) : 4000;
-      const lines = raw.split(/\r?\n/);
-      const slice = lines.length > tailLines ? lines.slice(-tailLines).join('\n') : raw;
       const res = compressOutput(slice, { format: args.format, maxLines: args.maxLines });
+      const rawId = saveRawOutput(slice, { path: args.path });
       recordRun(res);
       return {
         jsonrpc: '2.0',
         id,
         result: {
-          content: [{ type: 'text', text: `${formatStatsLine(res)}\n\n${res.output}` }],
+          content: [{ type: 'text', text: `${formatStatsLine(res)}${expandHint(res, rawId)}\n\n${res.output}` }],
         },
+      };
+    }
+
+    if (name === 'expand_output') {
+      const ids = [...rawHistory.keys()];
+      const targetId = args.id || ids[ids.length - 1];
+      const entry = targetId ? rawHistory.get(targetId) : null;
+      if (!entry) {
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            isError: true,
+            content: [{ type: 'text', text: ids.length ? `Unknown raw run id "${args.id}". Available: ${ids.join(', ')}` : 'No recent runs buffered yet.' }],
+          },
+        };
+      }
+      const lines = entry.text.split(/\r?\n/);
+      if (args.query && typeof args.query === 'string') {
+        const needle = args.query.toLowerCase();
+        const keep = new Set();
+        for (let i = 0; i < lines.length; i += 1) {
+          if (lines[i].toLowerCase().includes(needle)) {
+            for (let j = Math.max(0, i - 2); j <= Math.min(lines.length - 1, i + 2); j += 1) keep.add(j);
+          }
+        }
+        const sorted = [...keep].sort((a, b) => a - b);
+        if (!sorted.length) {
+          return {
+            jsonrpc: '2.0',
+            id,
+            result: { content: [{ type: 'text', text: `[${targetId} · ${lines.length} raw lines] No matches for "${args.query}".` }] },
+          };
+        }
+        const capped = sorted.slice(0, MAX_EXPAND_LINES);
+        const body = capped.map((i) => `${i + 1}: ${lines[i]}`).join('\n');
+        const note = sorted.length > capped.length ? `\n... (${sorted.length - capped.length} more matching lines truncated)` : '';
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: { content: [{ type: 'text', text: `[${targetId} · ${sorted.length} line(s) matched "${args.query}"]\n${body}${note}` }] },
+        };
+      }
+      const start = Number.isFinite(args.startLine) && args.startLine > 0 ? Math.floor(args.startLine) : 1;
+      const requestedEnd = Number.isFinite(args.endLine) && args.endLine >= start ? Math.floor(args.endLine) : Math.min(lines.length, start + MAX_EXPAND_LINES - 1);
+      const end = Math.min(lines.length, requestedEnd, start + MAX_EXPAND_LINES - 1);
+      const body = lines.slice(start - 1, end).map((line, idx) => `${start + idx}: ${line}`).join('\n');
+      const truncatedNote = entry.truncated ? ' (buffer capped to trailing 2 MB)' : '';
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: { content: [{ type: 'text', text: `[${targetId} · lines ${start}-${end} of ${lines.length}${truncatedNote}]\n${body}` }] },
       };
     }
 
