@@ -176,6 +176,24 @@ export function buildFixtures() {
     "Infinite yield possible on 'Workspace.Arena:WaitForChild(\"SpawnPad\")'",
   ].join('\n');
 
+  // 13. Docker BuildKit interleaved download progress with a final export.
+  const dockerBuild = [
+    '#1 [internal] load build definition from Dockerfile',
+    '#1 transferring dockerfile: 592B done',
+    '#1 DONE 0.0s',
+    '#2 [1/2] FROM docker.io/library/node:22',
+    ...Array.from({ length: 60 }, (_, i) => `#2 sha256:abcdef0123 ${i + 1}MB / 60MB ${i + 1}s`),
+    '#2 extracting sha256:abcdef0123 0.4s',
+    '#2 DONE 60.4s',
+    '#3 [2/2] RUN npm ci',
+    '#3 0.2 npm WARN deprecated package@example',
+    '#3 DONE 0.4s',
+    '#4 exporting to image',
+    '#4 writing image sha256:abcdef0123 done',
+    '#4 naming to docker.io/library/demo:latest done',
+    '#4 DONE 0.1s',
+  ].join('\n');
+
   return [
     { name: 'pytest (120 pass, 1 fail)', raw: pytest },
     { name: 'cargo test (55 build, 140 pass, 1 fail)', raw: cargoTest },
@@ -188,6 +206,7 @@ export function buildFixtures() {
     { name: 'roblox (40 FLog, 20 ticks, stack)', raw: robloxLog },
     { name: 'rg search (18 hits + minified line)', raw: searchLog },
     { name: 'playwright snapshot (45 wrappers)', raw: snapLog },
+    { name: 'Docker build (60 transfers)', raw: dockerBuild },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
   ];
 }

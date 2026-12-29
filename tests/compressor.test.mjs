@@ -406,3 +406,94 @@ test('MCP server responds to initialize, tools/list, compress_text, compress_fil
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('detects and compresses completed Docker BuildKit transfers without losing summaries', () => {
+  const raw = [
+    '#1 [internal] load build definition from Dockerfile',
+    '#1 transferring dockerfile: 592B done',
+    '#1 DONE 0.0s',
+    '#2 [1/2] FROM docker.io/library/node:22',
+    '#2 sha256:abcdef0123 1.05MB / 9.83MB 0.1s',
+    '#2 sha256:abcdef0123 9.83MB / 9.83MB 0.5s',
+    '#2 extracting sha256:abcdef0123 0.4s',
+    '#2 DONE 1.2s',
+    '#3 [2/2] RUN npm ci',
+    '#3 0.2 npm WARN deprecated package@example',
+    '#3 DONE 0.4s',
+    '#4 exporting to image',
+    '#4 writing image sha256:abcdef0123 done',
+    '#4 naming to docker.io/library/demo:latest done',
+    '#4 DONE 0.1s',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'docker-build');
+  assert.match(output, /Docker build progress lines omitted/);
+  assert.doesNotMatch(output, /1\.05MB \/ 9\.83MB/);
+  assert.match(output, /npm WARN deprecated/);
+  assert.match(output, /writing image sha256:abcdef0123 done/);
+  assert.match(output, /naming to docker\.io\/library\/demo:latest done/);
+  assert.match(output, /#4 DONE 0\.1s/);
+});
+
+test('keeps incomplete and failed Docker build steps and stderr, with interleaved progress', () => {
+  const raw = [
+    '#3 [internal] load build context',
+    '#4 [2/3] RUN npm test',
+    '#3 transferring context: 32kB done',
+    '#4 0.1 reading stdout from a test',
+    '#4 0.2 src/a.js:42: warning: unexpected token',
+    '#3 DONE 0.0s',
+    '#5 [3/3] COPY . /app',
+    '#4 0.4 Error: test failed',
+    '#4 ERROR: process "/bin/sh -c npm test" did not complete successfully: exit code: 1',
+    '#5 sha256:1234abcd 2MB / 3MB 0.3s',
+    'ERROR: failed to solve: process "/bin/sh -c npm test" did not complete successfully: exit code: 1',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'docker-build');
+  assert.doesNotMatch(output, /#3 transferring context/);
+  assert.match(output, /#4 \[2\/3\] RUN npm test/);
+  assert.match(output, /#4 0\.1 reading stdout/);
+  assert.match(output, /src\/a\.js:42: warning/);
+  assert.match(output, /#4 ERROR: process/);
+  assert.match(output, /#5 sha256:1234abcd 2MB \/ 3MB/);
+  assert.match(output, /ERROR: failed to solve/);
+});
+
+test('compresses legacy Docker pull progress while retaining commands and final tags', () => {
+  const raw = [
+    'Sending build context to Docker daemon  3.4MB',
+    'Step 1/2 : FROM alpine:3',
+    '3af632a3e2f1: Pulling fs layer',
+    '3af632a3e2f1: Downloading [====> ] 1.2MB/3.4MB',
+    '3af632a3e2f1: Download complete',
+    '3af632a3e2f1: Pull complete',
+    'Digest: sha256:abc123',
+    'Step 2/2 : RUN echo warning',
+    ' ---> Running in bbcdef910001',
+    'warning: plain stdout',
+    'Successfully built 1234abcd',
+    'Successfully tagged demo:latest',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'docker-build');
+  assert.doesNotMatch(output, /3af632a3e2f1: Downloading/);
+  assert.match(output, /Step 2\/2 : RUN echo warning/);
+  assert.match(output, /warning: plain stdout/);
+  assert.match(output, /Digest: sha256:abc123/);
+  assert.match(output, /Successfully tagged demo:latest/);
+});
+
+test('Docker application logs are still generic or NDJSON, not build logs', () => {
+  const generic = '#1 request received\n#1 DONE processing request\n#2 loading cache';
+  assert.equal(compressOutput(generic).format, 'generic');
+  const json = Array.from({ length: 8 }, () => JSON.stringify({ level: 'info', message: '#1 DONE' })).join('\n');
+  assert.equal(compressOutput(json).format, 'json-lines');
+});
+
+test('recognizes BuildKit failures when the only step has no DONE marker', () => {
+  const raw = '#1 [1/1] RUN npm test\n#1 0.2 ordinary output\n#1 ERROR: command failed';
+  const result = compressOutput(raw);
+  assert.equal(result.format, 'docker-build');
+  assert.equal(result.output, raw);
+});

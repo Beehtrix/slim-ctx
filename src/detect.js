@@ -31,6 +31,17 @@ export function detectFormat(text) {
     return 'snapshot';
   }
 
+  // BuildKit plain progress and the legacy builder have recognizable step headers.
+  // Require corroborating build markers so ordinary Docker app logs stay generic.
+  if (
+    (/^#\d+ \[(?:internal|auth|\d+\/\d+|[^\]\n]+ \d+\/\d+)\] .+/m.test(sample) &&
+      /^#\d+ (?:DONE\b|CACHED\b|ERROR:)/m.test(sample)) ||
+    (/^Step 1\/\d+\s*:\s*FROM\s+/m.test(sample) &&
+      /^(?:Sending build context to Docker daemon|\s+---> |Successfully (?:built|tagged))/m.test(sample))
+  ) {
+    return 'docker-build';
+  }
+
   // Broad grep / rg / findstr output with repeated `path:line:text` lines (skip ISO timestamps!)
   const searchLines = sample
     .split('\n')

@@ -57,6 +57,51 @@ function collapseConsecutiveDuplicates(lines) {
   return out;
 }
 
+function compressDockerBuild(lines) {
+  // BuildKit interleaves step output. Only omit known transfer chatter from
+  // steps that actually completed, never the output of a failing or unfinished step.
+  const done = new Set();
+  const protectedSteps = new Set();
+  const pulled = new Set();
+  for (const line of lines) {
+    const step = /^#(\d+) (.*)$/.exec(line);
+    if (step) {
+      const [, id, message] = step;
+      if (/^(?:DONE \d+(?:\.\d+)?s|CACHED)$/.test(message)) done.add(id);
+      if (ERROR_LINE_RE.test(message) || /\bwarn(?:ing)?\b/i.test(message) ||
+          /^(?:exporting|writing image|naming to|unpacking)/.test(message)) protectedSteps.add(id);
+    }
+    const layer = /^([a-f0-9]{12,64}): Pull complete$/.exec(line);
+    if (layer) pulled.add(layer[1]);
+  }
+
+  let omitted = 0;
+  const out = [];
+  for (const line of lines) {
+    const step = /^#(\d+) (.*)$/.exec(line);
+    const layer = /^([a-f0-9]{12,64}): (.*)$/.exec(line);
+    const buildKitProgress = step && done.has(step[1]) && !protectedSteps.has(step[1]) &&
+      (/^(?:DONE \d+(?:\.\d+)?s|CACHED)$/.test(step[2]) ||
+        /^transferring (?:dockerfile|context): [\d.]+[kKMGT]?B(?: \d+(?:\.\d+)?s)?(?: done)?$/.test(step[2]) ||
+        /^sha256:[a-f0-9]+ [\d.]+[kKMGT]?B \/ [\d.]+[kKMGT]?B(?: \d+(?:\.\d+)?s)?(?: done)?$/.test(step[2]) ||
+        /^extracting sha256:[a-f0-9]+(?: \d+(?:\.\d+)?s)?(?: done)?$/.test(step[2]));
+    const legacyProgress = layer && pulled.has(layer[1]) &&
+      (/^(?:Pulling fs layer|Waiting|Verifying Checksum|Download complete|Pull complete)$/.test(layer[2]) ||
+        /^(?:Downloading|Extracting) \[[ =>]+\] [\d.]+[kKMGT]?B\/[\d.]+[kKMGT]?B$/.test(layer[2]));
+    if (buildKitProgress || legacyProgress) {
+      omitted += 1;
+      continue;
+    }
+    if (omitted) {
+      out.push(`... (${omitted} Docker build progress lines omitted)`);
+      omitted = 0;
+    }
+    out.push(line);
+  }
+  if (omitted) out.push(`... (${omitted} Docker build progress lines omitted)`);
+  return out;
+}
+
 function compressPytest(lines) {
   const out = [];
   let passedOmitted = 0;
@@ -990,6 +1035,9 @@ export function compressOutput(rawText, options = {}) {
       break;
     case 'unity-dotnet':
       resultLines = compressUnityDotnet(rawLines);
+      break;
+    case 'docker-build':
+      resultLines = compressDockerBuild(rawLines);
       break;
     case 'build':
       resultLines = compressBuild(rawLines);
