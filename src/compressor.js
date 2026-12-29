@@ -4,7 +4,7 @@
  * every error, warning, stack trace header, file path, line number, and summary.
  */
 
-import { detectFormat } from './detect.js';
+import { detectFormat, GH_ACTIONS_TIMESTAMP_RE } from './detect.js';
 
 const ANSI_RE = /\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\)|[@-Z\\-_])/g;
 
@@ -797,6 +797,55 @@ function collapseTimestampedDuplicates(lines) {
   return out;
 }
 
+function compressGhActions(lines) {
+  const stripped = lines.map((line) => line.replace(GH_ACTIONS_TIMESTAMP_RE, ''));
+  const out = [];
+  const knownGroup = /^(Runner Image(?: Provisioner)?|Operating System|Post job cleanup\.?)$/i;
+  // Fold only known, boring runner metadata. Unknown lines, nested groups,
+  // incomplete groups and any diagnostic context are retained verbatim.
+  const metadata = /^(?:Hosted Compute Agent|Image: [\w.-]+|Version: [\w.-]+|Commit: [a-f0-9]+|Build Date: [\d:.TZ -]+|Worker ID: [\w{}.-]+|(?:Included Software|Image Release): https:\/\/\S+|Ubuntu|(?:\d+\.)+\d+|LTS|Post job cleanup\.?)$/i;
+  const diagnostic = (line) =>
+    !metadata.test(line.trim()) && (ERROR_LINE_RE.test(line) ||
+      /##\[(?:error|warning|notice)\]|\bwarning\b|exit code|:\d+(?::\d+)?\b/i.test(line));
+
+  for (let i = 0; i < stripped.length; i += 1) {
+    const start = stripped[i].match(/^##\[group\](.*)$/);
+    if (!start) {
+      out.push(stripped[i]);
+      continue;
+    }
+
+    let depth = 1;
+    let nested = false;
+    let end = i + 1;
+    for (; end < stripped.length; end += 1) {
+      if (/^##\[group\]/.test(stripped[end])) {
+        depth += 1;
+        nested = true;
+      } else if (/^##\[endgroup\]\s*$/.test(stripped[end])) {
+        depth -= 1;
+        if (depth === 0) break;
+      }
+    }
+    if (depth !== 0) {
+      for (; i < stripped.length; i += 1) out.push(stripped[i]);
+      break;
+    }
+
+    const body = stripped.slice(i + 1, end);
+    const near = stripped.slice(Math.max(0, i - 2), end + 3);
+    if (!nested && knownGroup.test(start[1].trim()) &&
+        body.length > 0 && body.every((line) => metadata.test(line.trim())) &&
+        !near.some(diagnostic)) {
+      out.push(`${start[1].trim()}: ${body.map((line) => line.trim()).join('; ')}`);
+    } else {
+      for (let j = i; j <= end; j += 1) out.push(stripped[j]);
+    }
+    i = end;
+  }
+  return out;
+}
+
 function compressBuild(lines) {
   const out = [];
   let noiseOmitted = 0;
@@ -991,6 +1040,9 @@ export function compressOutput(rawText, options = {}) {
     case 'unity-dotnet':
       resultLines = compressUnityDotnet(rawLines);
       break;
+    case 'gh-actions':
+      resultLines = compressGhActions(rawLines);
+      break;
     case 'build':
       resultLines = compressBuild(rawLines);
       break;
@@ -1002,7 +1054,8 @@ export function compressOutput(rawText, options = {}) {
       break;
   }
 
-  resultLines = collapseConsecutiveDuplicates(resultLines);
+  // Repeated GitHub workflow annotations are separate diagnostics.
+  if (format !== 'gh-actions') resultLines = collapseConsecutiveDuplicates(resultLines);
 
   // Strip consecutive blank lines
   const finalLines = [];
