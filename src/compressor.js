@@ -11,10 +11,16 @@ const ANSI_RE = /\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\)|[@-Z\\-_])
 const ERROR_LINE_RE =
   /\b(error|err|fail|failed|failure|exception|traceback|panic|panicked|fatal|assertionerror|syntaxerror|typeerror|referenceerror|segfault|not ok|error\[e\d+\]|error ts\d+|caused by)\b/i;
 
+const CHARS_PER_TOKEN = 4;
+
 export function estimateTokens(text) {
   if (!text) return 0;
   // Standard heuristic (~4 chars/token for English/code mix)
-  return Math.ceil(text.length / 4);
+  return Math.ceil(text.length / CHARS_PER_TOKEN);
+}
+
+export function isValidTokenBudget(value) {
+  return Number.isSafeInteger(value) && value > 0;
 }
 
 /**
@@ -902,7 +908,48 @@ function collapsePassingStatusLines(lines) {
   return out;
 }
 
-function compressGeneric(lines, maxLines) {
+function isDiagnosticOrSummary(line, index, lines) {
+  // A count of hidden passing lines isn't a test summary.
+  if (line.startsWith('... (') && line.endsWith(' omitted)')) return false;
+  // ESLint puts the path on the line before the first diagnostic.
+  if (line.trim() && /^\s*\d+:\d+\s+(?:error|warning)\b/i.test(lines[index + 1] || '')) return true;
+  return ERROR_LINE_RE.test(line) || GENERIC_KEEP_RE.test(line) ||
+    /\b(?:\w*(?:Error|Exception)|warnings?|errors?|failures?|critical|summary|exit code|\d+ passed)\b/i.test(line) ||
+    /^\s*(?:at\s|File "|\(Filename:|Stack (?:Begin|End)|Script '|Expected:|Received:|left:|right:|Test Files|Tests:|Duration|Total:|test result:|ℹ |×|✖)/i.test(line) ||
+    /\.\w{1,16}:\d+/.test(line);
+}
+
+function applyTokenBudget(lines, maxTokens) {
+  if (estimateTokens(lines.join('\n').trim()) <= maxTokens) return lines;
+
+  // Reserve diagnostics first. Charge each line for its following newline,
+  // with one extra character because the final line has no terminator.
+  const keep = lines.map(isDiagnosticOrSummary);
+  let remaining = maxTokens * CHARS_PER_TOKEN + 1;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (keep[i]) remaining -= lines[i].length + 1;
+  }
+
+  const out = [];
+  const marker = '...';
+  const markerCost = marker.length + 1;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (keep[i]) {
+      out.push(line);
+    } else if (line.length + 1 + markerCost <= remaining) {
+      out.push(line);
+      remaining -= line.length + 1;
+    } else if (remaining >= markerCost) {
+      const prefix = line.slice(0, remaining - markerCost).replace(/[\uD800-\uDBFF]$/, '');
+      out.push(prefix + marker);
+      remaining = 0;
+    }
+  }
+  return out;
+}
+
+function compressGeneric(lines, maxLines, preserveDiagnostics) {
   const deduped = collapsePassingStatusLines(
     collapseTimestampedDuplicates(collapseConsecutiveDuplicates(lines)),
   );
@@ -917,7 +964,7 @@ function compressGeneric(lines, maxLines) {
     keepIndices.add(i);
   }
   for (let i = headSize; i < deduped.length - tailSize; i += 1) {
-    if (ERROR_LINE_RE.test(deduped[i])) {
+    if (preserveDiagnostics ? isDiagnosticOrSummary(deduped[i], i, deduped) : ERROR_LINE_RE.test(deduped[i])) {
       keepIndices.add(i);
       if (i + 1 < deduped.length) keepIndices.add(i + 1);
     }
@@ -943,9 +990,14 @@ function compressGeneric(lines, maxLines) {
  * @param {object} [options]
  * @param {string} [options.format] Force a format instead of auto-detecting
  * @param {number} [options.maxLines] Soft cap for generic fallback (default 120)
+ * @param {number} [options.maxTokens] Soft token cap, with diagnostics and summaries taking priority
  * @param {number} [options.contextLines] Context lines kept around git diffs (default 2)
  */
 export function compressOutput(rawText, options = {}) {
+  const { maxTokens } = options;
+  if (maxTokens !== undefined && !isValidTokenBudget(maxTokens)) {
+    throw new RangeError('maxTokens must be a positive integer');
+  }
   const raw = String(rawText ?? '');
   const cleaned = cleanTerminalText(raw);
   const rawLines = cleaned.split('\n');
@@ -998,7 +1050,7 @@ export function compressOutput(rawText, options = {}) {
       resultLines = compressJsonLines(rawLines);
       break;
     default:
-      resultLines = compressGeneric(rawLines, maxLines);
+      resultLines = compressGeneric(rawLines, maxLines, maxTokens !== undefined);
       break;
   }
 
@@ -1014,7 +1066,8 @@ export function compressOutput(rawText, options = {}) {
     lastBlank = isBlank;
   }
 
-  const output = finalLines.join('\n').trim();
+  const budgetedLines = maxTokens === undefined ? finalLines : applyTokenBudget(finalLines, maxTokens);
+  const output = budgetedLines.join('\n').trim();
   const rawTokens = estimateTokens(raw);
   const slimTokens = estimateTokens(output);
   const savedTokens = Math.max(0, rawTokens - slimTokens);
@@ -1028,7 +1081,7 @@ export function compressOutput(rawText, options = {}) {
     output,
     stats: {
       rawLines: rawLines.length,
-      slimLines: finalLines.length,
+      slimLines: budgetedLines.length,
       rawBytes: utf8Bytes(raw),
       slimBytes: utf8Bytes(output),
       rawTokens,

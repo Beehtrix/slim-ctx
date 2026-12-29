@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanTerminalText, compressOutput } from '../src/compressor.js';
+import { cleanTerminalText, compressOutput, estimateTokens } from '../src/compressor.js';
 import { handleRpcMessage } from '../src/mcp.js';
 import { buildFixtures } from '../scripts/benchmark.mjs';
 
@@ -299,6 +299,66 @@ test('compresses Playwright accessibility snapshots while preserving interactive
   assert.match(res.output, /button "Submit order" \[ref=e52\]/);
   assert.match(res.output, /empty wrapper nodes omitted/);
   assert.doesNotMatch(res.output, /utm_campaign/);
+});
+
+test('token budget trims a wide line without changing uncapped output', () => {
+  const raw = 'progress '.repeat(500) + 'done';
+  const full = compressOutput(raw);
+  assert.equal(full.output, raw);
+  assert.deepEqual(compressOutput(raw, { maxTokens: full.stats.slimTokens }), full);
+  const small = compressOutput(raw, { maxTokens: 20 });
+  assert.match(small.output, /^progress .*\.\.\.$/);
+  assert.equal(small.stats.slimTokens, estimateTokens(small.output));
+  assert.ok(small.stats.slimTokens <= 20);
+  assert.equal(compressOutput(raw, { maxTokens: 1 }).stats.slimTokens, 1);
+  assert.equal(compressOutput('😀😀😀', { maxTokens: 1 }).output, '...');
+  assert.throws(() => compressOutput(raw, { maxTokens: 0 }), /positive integer/);
+});
+
+test('token budget reserves diagnostics and totals even in the middle of long output', () => {
+  const diagnostics = ['WARN: check input', 'TypeError: bad value', '    at read (src/io.js:4:7)', 'Tests: 1 failed'];
+  const noise = Array.from({ length: 30 }, (_, i) => 'reading file ' + i);
+  const raw = [...noise, ...diagnostics, ...noise].join('\n');
+  const options = { format: 'generic', maxLines: 10 };
+  const res = compressOutput(raw, { ...options, maxTokens: 28 });
+  assert.ok(res.stats.slimTokens <= 28);
+  assert.ok(res.output.includes(diagnostics.join('\n')));
+  assert.equal(res.stats.slimLines, res.output.split('\n').length);
+  const tight = compressOutput(raw, { ...options, maxTokens: 2 });
+  assert.equal(tight.output, diagnostics.join('\n'));
+});
+
+test('token budget keeps lint paths and pytest totals ahead of progress markers', () => {
+  const fixtures = buildFixtures();
+  const tiny = (name) => compressOutput(fixtures.find((f) => f.name.startsWith(name)).raw, { maxTokens: 1 }).output;
+  assert.match(tiny('eslint'), /src\/api\/client\.ts\n\s*42:13\s+error/);
+  const pytest = tiny('pytest');
+  assert.match(pytest, /1 failed, 120 passed/);
+  assert.doesNotMatch(pytest, /passed test lines omitted/);
+});
+
+test('CLI --max-tokens reports bounded stats and rejects invalid values', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-budget-'));
+  try {
+    const options = {
+      input: 'one wide line ' + 'x'.repeat(500) + '\nERROR: broken',
+      encoding: 'utf8',
+      env: { ...process.env, SLIM_CTX_STATS_PATH: join(dir, 'stats.json') },
+    };
+    const json = JSON.parse(execFileSync(process.execPath, [BIN, '--json', '--max-tokens', '12'], options));
+    assert.ok(json.stats.slimTokens <= 12);
+    assert.match(json.output, /ERROR: broken/);
+    const header = execFileSync(process.execPath, [BIN, '--max-tokens', '12'], options);
+    assert.match(header, /^\[slim-ctx:/);
+    for (const args of [[], ['0'], ['-1'], ['2.5'], ['abc']]) {
+      const invalid = spawnSync(process.execPath, [BIN, '--max-tokens', ...args], options);
+      assert.equal(invalid.status, 1);
+      assert.match(invalid.stderr, /--max-tokens.*positive integer/);
+      assert.equal(invalid.stdout, '');
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('CLI preserves piped compression and JSON output', () => {
