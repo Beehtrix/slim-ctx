@@ -4,7 +4,7 @@
  * every error, warning, stack trace header, file path, line number, and summary.
  */
 
-import { detectFormat } from './detect.js';
+import { detectFormat, isFormatterCheck } from './detect.js';
 
 const ANSI_RE = /\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\)|[@-Z\\-_])/g;
 
@@ -555,7 +555,7 @@ function compressGoTest(lines) {
   return out;
 }
 
-function compressLint(lines) {
+function compressLint(lines, formatter) {
   const out = [];
   let noiseOmitted = 0;
   let pendingFile = null;
@@ -567,6 +567,21 @@ function compressLint(lines) {
       noiseOmitted = 0;
     }
   };
+
+  // Preserve a formatter's diagnostic block verbatim, including code frames
+  // and paths that would otherwise look like a clean file header.
+  if (formatter) {
+    for (const line of lines) {
+      if (/^(?:Checking formatting\.\.\.|\[debug\] (?:normalized argv:|resolve config from |loaded options )[^\n]*|.+ \d+ms \(unchanged\))$/.test(line)) {
+        noiseOmitted += 1;
+        continue;
+      }
+      flushNoise();
+      out.push(line);
+    }
+    flushNoise();
+    return out;
+  }
 
   const isIssueLine = (line) =>
     /error TS\d+:/i.test(line) ||
@@ -983,7 +998,7 @@ export function compressOutput(rawText, options = {}) {
       resultLines = compressGoTest(rawLines);
       break;
     case 'lint':
-      resultLines = compressLint(rawLines);
+      resultLines = compressLint(rawLines, isFormatterCheck(cleaned.slice(0, 12_000)));
       break;
     case 'roblox':
       resultLines = compressRoblox(rawLines);

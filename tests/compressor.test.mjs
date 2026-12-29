@@ -406,3 +406,32 @@ test('MCP server responds to initialize, tools/list, compress_text, compress_fil
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Prettier check retains warning paths and the final summary', () => {
+  const result = compressOutput([
+    'Checking formatting...',
+    'src/ok.js 21ms (unchanged)',
+    '[warn] src/needs space.js',
+    '[warn] Code style issues found in the above file. Run Prettier with --write to fix.',
+  ].join('\n'));
+  assert.equal(result.format, 'lint');
+  assert.doesNotMatch(result.output, /src\/ok|Checking formatting/);
+  assert.match(result.output, /\[warn\] src\/needs space\.js/);
+  assert.match(result.output, /Code style issues found/);
+  const clean = compressOutput('Checking formatting...\nAll matched files use Prettier code style!');
+  assert.match(clean.output, /All matched files use Prettier code style!/);
+});
+
+test('Biome preserves file positions, code frames and summaries', () => {
+  const diagnostics = [
+    'src/a.ts:12:8 lint/suspicious/noDoubleEquals  FIXABLE',
+    '  × Use === instead of ==.',
+    '  > 12 │ if (a == b) {',
+    'Checked 12 files in 14ms. No fixes applied.',
+    'Found 1 error.',
+  ];
+  const result = compressOutput(['src/ok.ts 4ms (unchanged)', ...diagnostics].join('\n'));
+  assert.equal(result.format, 'lint');
+  assert.doesNotMatch(result.output, /src\/ok/);
+  for (const line of diagnostics) assert.ok(result.output.includes(line));
+});

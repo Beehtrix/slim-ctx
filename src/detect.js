@@ -31,6 +31,9 @@ export function detectFormat(text) {
     return 'snapshot';
   }
 
+  // Check before search: a batch of Biome diagnostics also looks like grep.
+  if (isFormatterCheck(sample)) return 'lint';
+
   // Broad grep / rg / findstr output with repeated `path:line:text` lines (skip ISO timestamps!)
   const searchLines = sample
     .split('\n')
@@ -127,4 +130,14 @@ export function detectFormat(text) {
   }
 
   return 'generic';
+}
+
+export function isFormatterCheck(sample) {
+  return (
+    /^Checking formatting\.\.\.$/m.test(sample) ||
+    /^All matched files use Prettier code style!/m.test(sample) ||
+    /^\[warn\] Code style issues found in /m.test(sample) ||
+    /^Checked \d+ files? in .+\. (?:No fixes applied|Fixed \d+)/m.test(sample) ||
+    /^.+:\d+:\d+ (?:lint|assist|suppressions)\//m.test(sample)
+  );
 }
