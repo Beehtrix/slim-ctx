@@ -3,6 +3,8 @@
  * exact diagnostics while folding runner-specific boilerplate.
  */
 
+export const GH_ACTIONS_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z[ \t]/;
+
 export function detectFormat(text) {
   const sample = text.slice(0, 12_000);
 
@@ -29,6 +31,15 @@ export function detectFormat(text) {
     (sample.match(/^\s*-\s+(?:generic|document|main|navigation|button|link|heading|textbox|region|list|listitem|group|img|paragraph)\b.*\[ref=[^\]]+\]/gm) || []).length >= 3
   ) {
     return 'snapshot';
+  }
+
+  // The runner prefixes exported logs with UTC timestamps and workflow markers.
+  // A timestamp alone would also match ordinary application logs.
+  const actionMarker = /^##\[(?:group|endgroup|error|warning|notice|debug)\]/i;
+  if (sample.split('\n').some((line) =>
+    GH_ACTIONS_TIMESTAMP_RE.test(line) && actionMarker.test(line.replace(GH_ACTIONS_TIMESTAMP_RE, ''))) ||
+    (/^##\[group\]/m.test(sample) && /^##\[endgroup\]/m.test(sample))) {
+    return 'gh-actions';
   }
 
   // Broad grep / rg / findstr output with repeated `path:line:text` lines (skip ISO timestamps!)
