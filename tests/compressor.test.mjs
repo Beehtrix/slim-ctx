@@ -406,3 +406,97 @@ test('MCP server responds to initialize, tools/list, compress_text, compress_fil
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('GitHub Actions strips transport timestamps and folds known runner metadata only', () => {
+  const lines = [
+    '##[group]Runner Image Provisioner',
+    'Hosted Compute Agent',
+    'Version: 20261215.1',
+    'Commit: abcdef123456',
+    'Build Date: 2026-12-15T12:00:00Z',
+    '##[endgroup]',
+    '##[group]Run npm test',
+    'npm test',
+    'src/check.js:42:7: unexpected value',
+    '##[warning]Retrying dependency',
+    'Error: expected true',
+    '    at run (src/check.js:42:7)',
+    '##[error]Process completed with exit code 1.',
+    '##[error]Process completed with exit code 1.',
+    '##[error]Process completed with exit code 1.',
+    '##[endgroup]',
+    'Job completed: failure',
+  ];
+  const raw = lines.map((line, i) => `2026-12-29T06:24:13.${String(i).padStart(9, '0')}Z ${line}`).join('\n');
+  const result = compressOutput(raw);
+  assert.equal(result.format, 'gh-actions');
+  assert.doesNotMatch(result.output, /^2026-12-29T06:24:13\./m);
+  assert.match(result.output, /Runner Image Provisioner: Hosted Compute Agent; Version: 20261215\.1/);
+  assert.match(result.output, /Commit: abcdef123456/);
+  for (const line of lines.slice(6)) {
+    assert.ok(result.output.includes(line), line);
+  }
+  assert.equal(result.output.split('\n').filter((line) => line === lines[12]).length, 3);
+});
+
+test('GitHub Actions keeps diagnostics, malformed/nested groups and generic timestamp logs safe', () => {
+  const lines = [
+    '##[group]Runner Image',
+    'Image: ubuntu-24.04',
+    '##[warning]unexpected setup state',
+    '##[endgroup]',
+    '##[group]Runner Image',
+    '##[group]inner',
+    'unknown output with diagnostics at x.js:1:2',
+    '##[endgroup]',
+    '##[endgroup]',
+    '##[group]Runner Image Provisioner',
+    'Version: 1.2.3',
+  ];
+  const raw = lines.map((line) => '2026-12-29T06:24:13.1234567Z ' + line).join('\n');
+  const result = compressOutput(raw);
+  assert.equal(result.format, 'gh-actions');
+  assert.equal(result.output, lines.join('\n'));
+  assert.notEqual(compressOutput('2026-12-29T06:24:13.1234567Z application error').format, 'gh-actions');
+  assert.equal(compressOutput('2026-12-29T06:24:13.123Z ##[error]failed', {format: 'gh-actions'}).output, '##[error]failed');
+});
+
+test('GitHub Actions is available through both CLI and MCP format override', async () => {
+  const raw = '2026-12-29T06:24:13.1234567Z ##[error]step failed';
+  const env = { ...process.env, SLIM_CTX_NO_SAVE: '1', SLIM_CTX_DATA_DIR: mkdtempSync(join(tmpdir(), 'slim-gh-')) };
+  try {
+    const result = JSON.parse(execFileSync(process.execPath, [BIN, '--format', 'gh-actions', '--json'], {input: raw, env, encoding: 'utf8'}));
+    assert.equal(result.format, 'gh-actions');
+    assert.equal(result.output, '##[error]step failed');
+    const list = await handleRpcMessage({jsonrpc: '2.0', id: 93, method: 'tools/list'});
+    const tool = list.result.tools.find((t) => t.name === 'compress_text');
+    assert.ok(tool.inputSchema.properties.format.enum.includes('gh-actions'));
+    const prevStats = process.env.SLIM_CTX_STATS_PATH;
+    process.env.SLIM_CTX_STATS_PATH = join(env.SLIM_CTX_DATA_DIR, 'stats.json');
+    try {
+      const call = await handleRpcMessage({
+        jsonrpc: '2.0', id: 94, method: 'tools/call',
+        params: {name: 'compress_text', arguments: {text: raw, format: 'gh-actions'}},
+      });
+      assert.match(call.result.content[0].text, /##\[error\]step failed/);
+      assert.doesNotMatch(call.result.content[0].text, /2026-12-29T06:24/);
+    } finally {
+      if (prevStats === undefined) delete process.env.SLIM_CTX_STATS_PATH;
+      else process.env.SLIM_CTX_STATS_PATH = prevStats;
+    }
+  } finally {
+    rmSync(env.SLIM_CTX_DATA_DIR, {recursive: true, force: true});
+  }
+});
+
+
+test('GitHub Actions benchmark fixture reduces timestamp overhead while keeping the failed step', () => {
+  const fixture = buildFixtures().find((item) => item.name.startsWith('GitHub Actions'));
+  const result = compressOutput(fixture.raw);
+  assert.equal(result.format, 'gh-actions');
+  assert.ok(result.stats.savedPct > 30);
+  assert.match(result.output, /Runner Image: Image: ubuntu-24\.04/);
+  assert.match(result.output, /##\[error\]Process completed with exit code 1\./);
+  assert.match(result.output, /    at run \(src\/check\.js:42:7\)/);
+  assert.match(result.output, /Job completed: failure/);
+});
