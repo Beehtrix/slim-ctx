@@ -1,5 +1,5 @@
 /**
- * Privacy-safe local lifetime token-savings tracker.
+ * Local lifetime and daily token-savings tracker.
  * Stores only aggregate token counts per output format — never commands, paths, or output text.
  */
 
@@ -16,6 +16,8 @@ const MAX_RECENT_RUNS = 25;
 function emptyStats() {
   return {
     version: 1,
+    schemaVersion: 1,
+    daily: {},
     totalRuns: 0,
     totalRawTokens: 0,
     totalSlimTokens: 0,
@@ -26,14 +28,16 @@ function emptyStats() {
   };
 }
 
-export function loadStats() {
+export function loadStats(since) {
   const statsPath = getStatsPath();
   try {
     const raw = readFileSync(statsPath, 'utf8');
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return emptyStats();
-    return {
+    const stats = {
       version: 1,
+      schemaVersion: 1,
+      daily: parsed.daily && typeof parsed.daily === 'object' ? parsed.daily : {},
       totalRuns: Number(parsed.totalRuns) || 0,
       totalRawTokens: Number(parsed.totalRawTokens) || 0,
       totalSlimTokens: Number(parsed.totalSlimTokens) || 0,
@@ -42,9 +46,40 @@ export function loadStats() {
       recentRuns: Array.isArray(parsed.recentRuns) ? parsed.recentRuns.slice(0, MAX_RECENT_RUNS) : [],
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
     };
+    if (since === undefined) return stats;
+
+    const window = emptyStats();
+    const today = new Date();
+    const end = today.toISOString().slice(0, 10);
+    const startMs = Date.parse(end) - (since - 1) * 86400000;
+    const start = new Date(Math.max(0, startMs)).toISOString().slice(0, 10);
+    for (const [date, day] of Object.entries(stats.daily)) {
+      if (date < start || date > end) continue;
+      window.daily[date] = day;
+      window.totalRuns += day.runs;
+      window.totalRawTokens += day.rawTokens;
+      window.totalSlimTokens += day.compressedTokens;
+      window.totalSavedTokens += day.savedTokens;
+      for (const [fmt, counts] of Object.entries(day.byFormat)) {
+        addFormat(window.byFormat, fmt, counts);
+      }
+    }
+    window.recentRuns = stats.recentRuns.filter(({ ts }) => ts >= start && ts.slice(0, 10) <= end);
+    window.updatedAt = window.recentRuns[0]?.ts ?? null;
+    return window;
   } catch {
     return emptyStats();
   }
+}
+
+function addFormat(formats, fmt, counts) {
+  const prev = formats[fmt] ?? { runs: 0, rawTokens: 0, slimTokens: 0, savedTokens: 0 };
+  formats[fmt] = {
+    runs: prev.runs + counts.runs,
+    rawTokens: prev.rawTokens + counts.rawTokens,
+    slimTokens: prev.slimTokens + counts.slimTokens,
+    savedTokens: prev.savedTokens + counts.savedTokens,
+  };
 }
 
 export function recordRun(result) {
@@ -65,13 +100,16 @@ export function recordRun(result) {
     stats.totalSavedTokens += savedTokens;
     stats.updatedAt = now;
 
-    const prev = stats.byFormat[fmt] || { runs: 0, rawTokens: 0, slimTokens: 0, savedTokens: 0 };
-    stats.byFormat[fmt] = {
-      runs: prev.runs + 1,
-      rawTokens: prev.rawTokens + rawTokens,
-      slimTokens: prev.slimTokens + slimTokens,
-      savedTokens: prev.savedTokens + savedTokens,
+    const day = stats.daily[now.slice(0, 10)] ??= {
+      runs: 0, rawTokens: 0, compressedTokens: 0, savedTokens: 0, byFormat: {},
     };
+    day.runs += 1;
+    day.rawTokens += rawTokens;
+    day.compressedTokens += slimTokens;
+    day.savedTokens += savedTokens;
+    const counts = { runs: 1, rawTokens, slimTokens, savedTokens };
+    addFormat(stats.byFormat, fmt, counts);
+    addFormat(day.byFormat, fmt, counts);
 
     stats.recentRuns.unshift({ ts: now, format: fmt, rawTokens, slimTokens, savedTokens, savedPct });
     if (stats.recentRuns.length > MAX_RECENT_RUNS) {

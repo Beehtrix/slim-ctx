@@ -50,6 +50,12 @@ function parseArgs(argv) {
       opts.hook = true;
     } else if (arg === '--dry-run') {
       opts.dryRun = true;
+    } else if (arg === '--since') {
+      const days = argv[++i];
+      if (opts.subcommand !== 'stats' || !/^[1-9]\d*$/.test(days) || !Number.isSafeInteger(Number(days))) {
+        throw new Error('stats --since requires a positive whole number of days');
+      }
+      opts.since = Number(days);
     } else if (arg === '--reset') {
       opts.reset = true;
     } else if (arg === '--check') {
@@ -103,7 +109,7 @@ function printHelp() {
   console.log(`Usage:
   slim-ctx init [--dry-run] [--target <ids>]  Auto-install into detected AI tools
   slim-ctx uninstall [--dry-run]              Remove slim-ctx from AI tool configs
-  slim-ctx stats [--json] [--reset]           Show local lifetime token savings
+  slim-ctx stats [--json] [--since <days> | --reset]  Show local token savings
   slim-ctx doctor [--json]                    Check detected AI tools, PATH, hook & updates
   slim-ctx expand [--query <text>] [--lines <start>-<end>]  Inspect omitted lines from the last run
   slim-ctx update [--check] [--json]          Check GitHub and refresh cached copy
@@ -202,12 +208,13 @@ async function main() {
     process.exit(0);
   }
   if (opts.subcommand === 'stats') {
+    if (opts.reset && opts.since) throw new Error('Cannot combine --since with --reset');
     if (opts.reset) {
       resetStats();
       console.log('Local slim-ctx stats reset.');
       process.exit(0);
     }
-    const stats = loadStats();
+    const stats = loadStats(opts.since);
     if (opts.json) {
       console.log(JSON.stringify(stats, null, 2));
     } else {
