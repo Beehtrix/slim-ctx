@@ -176,6 +176,37 @@ export function buildFixtures() {
     "Infinite yield possible on 'Workspace.Arena:WaitForChild(\"SpawnPad\")'",
   ].join('\n');
 
+  // 13. Exported GitHub Actions log (runner metadata and failed step)
+  const actionsLog = [
+    "Current runner version: '2.330.0'",
+    '##[group]Runner Image Provisioner',
+    'Hosted Compute Agent',
+    'Version: 20261215.1',
+    'Commit: abcdef123456',
+    'Build Date: 2026-12-15T12:00:00Z',
+    '##[endgroup]',
+    '##[group]Operating System',
+    'Ubuntu',
+    '24.04.3',
+    'LTS',
+    '##[endgroup]',
+    '##[group]Runner Image',
+    'Image: ubuntu-24.04',
+    'Version: 20261215.1',
+    'Included Software: https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md',
+    '##[endgroup]',
+    '##[group]Run npm test',
+    'npm test',
+    ...Array.from({ length: 20 }, (_, i) => `ok ${i + 1} - unit test`),
+    'src/check.js:42:7: unexpected value',
+    '##[warning]Retrying dependency',
+    'Error: expected true',
+    '    at run (src/check.js:42:7)',
+    '##[error]Process completed with exit code 1.',
+    '##[endgroup]',
+    'Job completed: failure',
+  ].map((line, i) => `2026-12-29T06:24:13.${String(i).padStart(9, '0')}Z ${line}`).join('\n');
+
   return [
     { name: 'pytest (120 pass, 1 fail)', raw: pytest },
     { name: 'cargo test (55 build, 140 pass, 1 fail)', raw: cargoTest },
@@ -189,6 +220,7 @@ export function buildFixtures() {
     { name: 'rg search (18 hits + minified line)', raw: searchLog },
     { name: 'playwright snapshot (45 wrappers)', raw: snapLog },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
+    { name: 'GitHub Actions (runner metadata, failed step)', raw: actionsLog },
   ];
 }
 
