@@ -104,7 +104,7 @@ export function detectFormat(text) {
   }
 
   if (
-    /^\s*(?:Downloading|Compiling|Installing|Installed|Updating|Packing|Unpacking)\s+/m.test(sample) ||
+    /^\s*(?:Downloading|Compiling|Installing|Installed|Updating|Packing|Unpacking|Collecting|Using cached|Progress: resolved|npm http (?:fetch|cache)|added \d+ packages?|Successfully installed)\s+/m.test(sample) ||
     /^\s*error\[E\d+\]:/m.test(sample)
   ) {
     return 'build';

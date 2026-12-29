@@ -810,10 +810,11 @@ function compressBuild(lines) {
 
   for (const line of lines) {
     if (
-      /^\s*(Downloading|Downloaded|Compiling|Installing|Installed|Updating|Packing|Unpacking|Preparing|Collecting|Using cached|Requirement already satisfied|Fresh|Checking|added \d+ packages)\b/i.test(
+      /^\s*(Downloading|Downloaded|Compiling|Installing|Installed(?! \d+ packages?\b)|Updating|Packing|Unpacking|Preparing|Collecting|Using cached|Requirement already satisfied|Fresh|Checking|npm http (?:fetch|cache)|Progress: resolved)\b/i.test(
         line,
       ) &&
-      !ERROR_LINE_RE.test(line)
+      !ERROR_LINE_RE.test(line) &&
+      !/\b(?:warn(?:ing)?s?|err|conflicts?|peer|vulnerabilit(?:y|ies)|audit|incompatible|done)\b/i.test(line)
     ) {
       noiseOmitted += 1;
       continue;
