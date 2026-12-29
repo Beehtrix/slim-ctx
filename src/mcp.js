@@ -9,7 +9,7 @@ import { compressOutput, formatStatsLine } from './compressor.js';
 import { runCommand } from './runner.js';
 import { formatStatsReport, loadStats, recordRun } from './stats.js';
 
-const FORMATS = ['auto', 'pytest', 'cargo-test', 'js-test', 'go-test', 'lint', 'unity-dotnet', 'roblox', 'git-diff', 'git-log', 'git-status', 'search', 'snapshot', 'build', 'json-lines', 'generic'];
+const FORMATS = ['auto', 'pytest', 'cargo-test', 'js-test', 'go-test', 'lint', 'unity-dotnet', 'roblox', 'git-diff', 'git-log', 'git-status', 'search', 'snapshot', 'build', 'gh-actions', 'json-lines', 'generic'];
 const MAX_RAW_ENTRIES = 5;
 const MAX_RAW_BYTES = 2 * 1024 * 1024;
 const MAX_EXPAND_LINES = 200;
