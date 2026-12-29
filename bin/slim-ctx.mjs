@@ -118,7 +118,7 @@ Installer targets (--target):
   lmstudio, amazonq, skill, agy-skill
 
 Options:
-  -f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | json-lines | generic
+  -f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | gh-actions | json-lines | generic
   --max-lines <n>      Soft line cap for generic fallback (default: 120)
   --context <n>        Unchanged lines kept around git diff hunks (default: 2)
   --no-stats           Omit the token-savings header line
