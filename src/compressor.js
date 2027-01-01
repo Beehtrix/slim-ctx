@@ -1280,6 +1280,25 @@ function compressGeneric(lines, maxLines, preserveDiagnostics) {
 }
 
 /**
+ * Compile `keepPatterns` (regular expressions, or strings used as patterns) and throw a clear error for an
+ * invalid one.
+ * @param {Array<string|RegExp>} [patterns]
+ * @returns {RegExp[]}
+ */
+export function compileKeepPatterns(patterns = []) {
+  return patterns.map((pattern) => {
+    try {
+      // Drop g and y: their lastIndex state would make repeated test() calls skip lines
+      return pattern instanceof RegExp
+        ? new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, ''))
+        : new RegExp(String(pattern));
+    } catch (error) {
+      throw new SyntaxError(`Invalid keep pattern ${JSON.stringify(String(pattern))}: ${error.message}`);
+    }
+  });
+}
+
+/**
  * Compresses noisy command output while preserving diagnostics and summaries.
  *
  * @param {string} rawText
@@ -1290,12 +1309,14 @@ function compressGeneric(lines, maxLines, preserveDiagnostics) {
  * @param {number} [options.contextLines] Context lines kept around git diffs (default 2)
  * @param {boolean} [options.quietOnPass] Keep only the concise summary for clean exit-code 0 output
  * @param {number|null} [options.exitCode] Command exit code used by quiet-on-pass
+ * @param {Array<string|RegExp>} [options.keepPatterns] Raw lines matching any pattern always stay in the output
  */
 export function compressOutput(rawText, options = {}) {
   const { maxTokens } = options;
   if (maxTokens !== undefined && !isValidTokenBudget(maxTokens)) {
     throw new RangeError('maxTokens must be a positive integer');
   }
+  const keepRegexes = compileKeepPatterns(options.keepPatterns);
   const raw = String(rawText ?? '');
   const cleaned = cleanTerminalText(raw);
   const rawLines = cleaned.split('\n');
@@ -1398,6 +1419,22 @@ export function compressOutput(rawText, options = {}) {
       .slice(0, -1)
       .some((line) => ERROR_LINE_RE.test(line) || /\bwarn(?:ing)?\b/i.test(line));
     if (!hasDiagnostic) output = summary;
+  }
+  if (keepRegexes.length > 0) {
+    // Lines the compressor folded away, --max-lines or --max-tokens cut, or quiet-on-pass replaced come back
+    // at the end, in their original order. A kept line can push the output past the token budget
+    const present = new Set(output.split('\n').map((line) => line.trimEnd()));
+    const missing = [];
+    for (const line of rawLines) {
+      const key = line.trimEnd();
+      if (keepRegexes.some((regex) => regex.test(line)) && !present.has(key)) {
+        present.add(key);
+        missing.push(line);
+      }
+    }
+    if (missing.length > 0) {
+      output = `${output}\n... (${missing.length} line${missing.length === 1 ? '' : 's'} kept by keep-pattern)\n${missing.join('\n')}`.trim();
+    }
   }
   const rawTokens = estimateTokens(raw);
   const slimTokens = estimateTokens(output);

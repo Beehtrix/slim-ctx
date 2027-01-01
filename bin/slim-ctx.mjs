@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { compressOutput, formatStatsLine, isValidTokenBudget } from '../src/compressor.js';
+import { compileKeepPatterns, compressOutput, formatStatsLine, isValidTokenBudget } from '../src/compressor.js';
 import { runCommand } from '../src/runner.js';
 import { readTailFile } from '../src/tail.js';
 import { existsSync, statSync } from 'node:fs';
@@ -91,6 +91,11 @@ function parseArgs(argv) {
       opts.maxTokens = Number(argv[i + 1]);
       i += 1;
       if (!isValidTokenBudget(opts.maxTokens)) throw new Error('--max-tokens requires a positive integer');
+    } else if (arg === '--keep-pattern') {
+      if (argv[i + 1] === undefined) throw new Error('--keep-pattern requires a regular expression');
+      compileKeepPatterns([argv[i + 1]]);
+      (opts.keepPatterns ??= []).push(argv[i + 1]);
+      i += 1;
     } else if (arg === '--file') {
       if (argv[i + 1] === undefined) throw new Error('--file requires a path');
       opts.file = argv[i + 1];
@@ -158,6 +163,7 @@ Options:
   --file <path>        Compress a log file instead of a command or stdin (reads only the tail)
   --tail-lines <n>     With --file: number of trailing lines to read (default: 4000)
   --context <n>        Unchanged lines kept around git diff hunks (default: 2)
+  --keep-pattern <re>  Always keep raw lines matching this regex (repeatable)
   --no-stats           Omit the token-savings header line
   --stats-only         Print only the token-savings line (with --json: stats without the output)
   --json               Output structured JSON { format, output, stats }
@@ -320,6 +326,7 @@ async function main() {
     maxTokens: opts.maxTokens,
     contextLines: opts.contextLines,
     quietOnPass: opts.quietOnPass,
+    keepPatterns: opts.keepPatterns,
     exitCode: exitCode ?? 0,
   });
   recordRun(result);

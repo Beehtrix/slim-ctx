@@ -1258,7 +1258,7 @@ test('CLI --stats-only prints just the stats line, keeps the exit code and saves
 
     const script = join(dir, 'fail.mjs');
     writeFileSync(script, 'console.log("ERROR: x at a.js:1"); process.exit(3);\n');
-    const wrapped = run(['--stats-only', '--', process.execPath, script]);
+    const wrapped = run(['--stats-only', '--', JSON.stringify(process.execPath), script]);
     assert.equal(wrapped.status, 3);
     assert.match(wrapped.stdout, /^\[slim-ctx:[^\]]*exit 3\]/);
     assert.equal(wrapped.stdout.trim().split('\n').length, 1);
@@ -1277,6 +1277,67 @@ test('CLI --stats-only prints just the stats line, keeps the exit code and saves
       assert.match(rejected.stderr, /--stats-only cannot be combined with --no-stats/);
       assert.equal(rejected.stdout, '');
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('keepPatterns guarantees matching lines survive folding, --max-lines and a token budget', () => {
+  const raw = [
+    ...Array.from({ length: 60 }, (_, i) => `tests/unit/test_${i}.py::test_case PASSED [${i}%]`),
+    '[AUDIT] token rotated for user 7',
+    ...Array.from({ length: 200 }, (_, i) => `noise line ${i}`),
+    'PERF_REGRESSION: checkout +38%',
+    '=== 60 passed in 3.2s ===',
+  ].join('\n');
+
+  const plain = compressOutput(raw, { format: 'generic', maxLines: 20 });
+  assert.doesNotMatch(plain.output, /\[AUDIT\]/);
+
+  const kept = compressOutput(raw, { format: 'generic', maxLines: 20, keepPatterns: [/\[AUDIT\]/, 'PERF_REGRESSION'] });
+  assert.match(kept.output, /\[AUDIT\] token rotated for user 7/);
+  assert.match(kept.output, /PERF_REGRESSION: checkout \+38%/);
+  assert.match(kept.output, /\d+ lines? kept by keep-pattern/);
+  assert.equal(kept.output.match(/PERF_REGRESSION/g).length, 1);
+
+  const budgeted = compressOutput(raw, { maxTokens: 30, keepPatterns: ['^\\[AUDIT\\]'] });
+  assert.match(budgeted.output, /\[AUDIT\] token rotated for user 7/);
+
+  // A line that is already in the output is not repeated, and a global regex does not skip lines
+  const once = compressOutput('alpha\n[AUDIT] a\n[AUDIT] b\nomega', { keepPatterns: [/\[AUDIT\]/g] });
+  assert.equal(once.output.match(/\[AUDIT\] a/g).length, 1);
+  assert.equal(once.output.match(/\[AUDIT\] b/g).length, 1);
+  assert.doesNotMatch(once.output, /kept by keep-pattern/);
+
+  // Default output is unchanged
+  assert.equal(compressOutput(raw, { format: 'generic', maxLines: 20, keepPatterns: [] }).output, plain.output);
+  assert.throws(() => compressOutput('x', { keepPatterns: ['['] }), /Invalid keep pattern "\["/);
+});
+
+test('CLI --keep-pattern is repeatable and rejects an invalid regex before running anything', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-keep-'));
+  try {
+    const env = { ...process.env, SLIM_CTX_DATA_DIR: dir, SLIM_CTX_STATS_PATH: join(dir, 'stats.json') };
+    const run = (args, input) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env, input });
+    const input = [
+      ...Array.from({ length: 300 }, (_, i) => `noise line ${i}`),
+      '[AUDIT] token rotated',
+      'PERF_REGRESSION: checkout',
+    ].join('\n');
+
+    const ok = run(['--no-stats', '--max-lines', '10', '--keep-pattern', '\\[AUDIT\\]', '--keep-pattern', 'PERF_'], input);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.match(ok.stdout, /\[AUDIT\] token rotated/);
+    assert.match(ok.stdout, /PERF_REGRESSION: checkout/);
+
+    const bad = run(['--keep-pattern', '['], input);
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /Invalid keep pattern/);
+    assert.equal(bad.stdout, '');
+
+    const missing = run(['--keep-pattern'], input);
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /--keep-pattern requires a regular expression/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
