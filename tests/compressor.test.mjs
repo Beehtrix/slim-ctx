@@ -752,3 +752,59 @@ test('GitHub Actions benchmark fixture reduces timestamp overhead while keeping 
   assert.match(result.output, /    at run \(src\/check\.js:42:7\)/);
   assert.match(result.output, /Job completed: failure/);
 });
+
+test('folds Elixir compile chatter and passing dots but keeps failures, warnings and the summary', () => {
+  const raw = [
+    '==> myapp',
+    'Compiling 3 files (.ex)',
+    'warning: variable "x" is unused',
+    '  lib/my_app.ex:3: MyApp.run/0',
+    'Generated myapp app',
+    'Running ExUnit with seed: 42, max_cases: 8',
+    '',
+    '..........',
+    '.....F....',
+    '..........',
+    '',
+    '  1) test greets (MyTest)',
+    '     test/my_test.exs:5',
+    '     Assertion with == failed',
+    '     code:  assert 1 == 2',
+    '     left:  1',
+    '     right: 2',
+    '     stacktrace:',
+    '       test/my_test.exs:6: (test)',
+    '',
+    'Finished in 0.03 seconds (0.01s async, 0.02s sync)',
+    '30 tests, 1 failure',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'elixir');
+  assert.doesNotMatch(output, /Compiling 3 files/);
+  assert.doesNotMatch(output, /^\.{10}$/m);
+  for (const kept of [
+    'warning: variable "x" is unused',
+    'lib/my_app.ex:3',
+    '.....F....',
+    '1) test greets (MyTest)',
+    'test/my_test.exs:5',
+    'left:  1',
+    'right: 2',
+    'test/my_test.exs:6: (test)',
+    '30 tests, 1 failure',
+  ]) {
+    assert.ok(output.includes(kept), `missing: ${kept}`);
+  }
+});
+
+test('an all-passing ExUnit run keeps the Finished and count lines', () => {
+  const raw = ['Compiling 1 file (.ex)', 'Generated app app', '....', '', 'Finished in 0.01 seconds', '4 tests, 0 failures'].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'elixir');
+  assert.match(output, /4 tests, 0 failures/);
+  assert.match(output, /Finished in 0\.01 seconds/);
+});
+
+test('does not detect elixir for a count-like line without ExUnit context', () => {
+  assert.notEqual(compressOutput('Compiling the report\nno tests here').format, 'elixir');
+});

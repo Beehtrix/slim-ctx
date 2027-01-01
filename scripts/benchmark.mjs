@@ -225,6 +225,26 @@ export function buildFixtures() {
     'Job completed: failure',
   ].map((line, i) => `2026-12-29T06:24:13.${String(i).padStart(9, '0')}Z ${line}`).join('\n');
 
+  // mix test with compile chatter and one failure.
+  const elixirRun = [
+    '==> myapp',
+    'Compiling 12 files (.ex)',
+    'Generated myapp app',
+    'Running ExUnit with seed: 1234, max_cases: 8',
+    '',
+    ...Array.from({ length: 30 }, () => '.'.repeat(60)),
+    '',
+    '  1) test greets (MyTest)',
+    '     test/my_test.exs:5',
+    '     Assertion with == failed',
+    '     code:  assert 1 == 2',
+    '     left:  1',
+    '     right: 2',
+    '',
+    'Finished in 0.5 seconds (0.1s async, 0.4s sync)',
+    '1801 tests, 1 failure',
+  ].join('\n');
+
   return [
     { name: 'pytest (120 pass, 1 fail)', raw: pytest },
     { name: 'cargo test (55 build, 140 pass, 1 fail)', raw: cargoTest },
@@ -246,6 +266,7 @@ export function buildFixtures() {
     },
 
     { name: 'Docker build (60 transfers)', raw: dockerBuild },
+    { name: 'mix test (1800 pass, 1 fail)', raw: elixirRun },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
     { name: 'GitHub Actions (runner metadata, failed step)', raw: actionsLog },
   ];

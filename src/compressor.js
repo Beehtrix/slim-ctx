@@ -295,6 +295,31 @@ function compressJsTest(lines) {
   return out;
 }
 
+// Elixir `mix compile` / `mix test`: fold compile chatter and all-pass dot rows.
+// Rows that contain F, * or other marks, failures, warnings and summaries stay.
+const ELIXIR_NOISE_RE = /^(?:Compiling \d+ files? \(\.ex\)|Generated \S+ app|==> \S+|Resolving Hex dependencies.*|Running ExUnit with seed:.*)\s*$/;
+
+function compressElixir(lines) {
+  const out = [];
+  let omitted = 0;
+  const flush = () => {
+    if (omitted > 0) {
+      out.push(`... (${omitted} compile and passing progress lines omitted)`);
+      omitted = 0;
+    }
+  };
+  for (const line of lines) {
+    if (ELIXIR_NOISE_RE.test(line) || /^\.+\s*$/.test(line)) {
+      omitted += 1;
+      continue;
+    }
+    flush();
+    out.push(line);
+  }
+  flush();
+  return out;
+}
+
 function compressGitDiff(lines, contextLines = 2) {
   const out = [];
   let hunkLines = [];
@@ -1130,6 +1155,9 @@ export function compressOutput(rawText, options = {}) {
       break;
     case 'js-test':
       resultLines = compressJsTest(rawLines);
+      break;
+    case 'elixir':
+      resultLines = compressElixir(rawLines);
       break;
     case 'git-diff':
       resultLines = compressGitDiff(rawLines, contextLines);
