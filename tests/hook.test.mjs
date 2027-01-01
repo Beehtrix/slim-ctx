@@ -95,3 +95,21 @@ test('claude-hook installer adds PreToolUse hook idempotently and uninstalls cle
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('wraps supported batch commands but skips interactive and compound variants', () => {
+  for (const cmd of [
+    'bazel build //app:main', 'bazel test //...', 'npx playwright test',
+    'zig build', 'zig test src/main.zig', 'cypress run', 'npx cypress run',
+    'mix compile', 'mix test', 'curl -v https://example.org', 'curl --verbose https://example.org',
+  ]) {
+    assert.equal(rewriteCommandForHook(cmd), 'slim-ctx -- ' + cmd);
+  }
+  for (const cmd of [
+    'bazel run //app', 'zig build --watch', 'zig build-exe main.zig',
+    'cypress open', 'cypress run --headed', 'npx playwright test --ui',
+    'mix test --watch=true', 'mix compile && mix test', 'curl -v example.org | head',
+    'curl example.org', 'bazel test //... --follow',
+  ]) {
+    assert.equal(rewriteCommandForHook(cmd), null, cmd);
+  }
+});
