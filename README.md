@@ -61,7 +61,7 @@ slim-ctx update                        # check GitHub and update to the latest c
 
 | Category | Formats |
 | --- | --- |
-| **Test runners** | `pytest` · `cargo-test` · `js-test` (`vitest`, `jest`, `node --test`, Bun, Deno) · `playwright-test` · `cypress` · `go-test` · `elixir` (ExUnit) |
+| **Test runners** | `pytest` (includes pytest-cov and standalone coverage.py tables) · `cargo-test` · `js-test` (`vitest`, `jest`, `node --test`, Bun, Deno) · `playwright-test` · `cypress` · `go-test` · `elixir` (ExUnit) |
 | **Builds & bundlers** | `build` (Gradle, Maven, package installs) · `bundler` (webpack, esbuild) · `zig` · `unity-dotnet` · `bazel` · `docker-build` |
 | **Infrastructure & CI** | `terraform` (Terraform & OpenTofu plans) · `gh-actions` (GitHub Actions) · `dbt` (`dbt run` / `dbt test`) · `load-test` (`k6`, `wrk`) |
 | **Git & code** | `git-diff` · `git-log` · `git-status` · `git-transfer` (`clone`/`fetch`/`push --progress`) · `search` (`rg`/`grep`) · `lint` (`tsc`, `eslint`, `ruff`, Prettier, Biome) |

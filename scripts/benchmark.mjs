@@ -436,6 +436,17 @@ export function buildFixtures() {
 
   return [
     { name: 'pytest (120 pass, 1 fail)', raw: pytest },
+    {
+      name: 'coverage.py (60 complete, 1 partial)',
+      raw: [
+        'Name                                  Stmts   Miss  Cover   Missing',
+        '-------------------------------------------------------------------',
+        ...Array.from({ length: 60 }, (_, i) => `module/pass_${i}.py                         40      0   100%`),
+        'module/partial.py                         50      2    96%   12-13',
+        '-------------------------------------------------------------------',
+        'TOTAL                                   2450      2   100%',
+      ].join('\n'),
+    },
     { name: 'Python traceback (64 library frames)', raw: pythonTraceback },
     { name: 'cargo test (55 build, 140 pass, 1 fail)', raw: cargoTest },
     { name: 'vitest (80 pass, 1 fail)', raw: jsTest },
