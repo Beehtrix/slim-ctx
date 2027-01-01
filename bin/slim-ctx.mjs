@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { compileKeepPatterns, compressOutput, formatStatsLine, isValidTokenBudget } from '../src/compressor.js';
+import { compileKeepPatterns, compressOutput, redactSecrets, formatStatsLine, isValidTokenBudget } from '../src/compressor.js';
 import { runCommand } from '../src/runner.js';
 import { readTailFile } from '../src/tail.js';
 import { existsSync, statSync } from 'node:fs';
@@ -77,6 +77,8 @@ function parseArgs(argv) {
       opts.json = true;
     } else if (arg === '--csv') {
       opts.csv = true;
+    } else if (arg === '--redact') {
+      opts.redact = true;
     } else if (arg === '--raw') {
       opts.raw = true;
     } else if (arg === '--quiet-on-pass') {
@@ -167,6 +169,7 @@ Options:
   --no-stats           Omit the token-savings header line
   --stats-only         Print only the token-savings line (with --json: stats without the output)
   --json               Output structured JSON { format, output, stats }
+  --redact             Mask common secrets before saving or displaying output
   --raw                Disable compression (pass output straight through)
   --quiet-on-pass      Keep only the concise summary when a clean command passes
   --dry-run            Preview config edits without writing files
@@ -238,7 +241,7 @@ async function main() {
       console.error('No previous raw output saved yet. Run a command with `slim-ctx -- <cmd>` first, then `slim-ctx expand`.');
       process.exit(1);
     }
-    console.log(expandRaw(raw, { query: opts.query, startLine: range?.startLine, endLine: range?.endLine, context: opts.contextLines, regex: opts.regex }));
+    console.log(expandRaw(opts.redact ? redactSecrets(raw) : raw, { query: opts.query, startLine: range?.startLine, endLine: range?.endLine, context: opts.contextLines, regex: opts.regex }));
     process.exit(0);
   }
   if (opts.subcommand === 'doctor') {
@@ -313,6 +316,7 @@ async function main() {
     }
   }
 
+  if (opts.redact) rawOutput = redactSecrets(rawOutput);
   saveLastRaw(rawOutput);
 
   if (opts.raw) {
