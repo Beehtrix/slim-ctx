@@ -157,7 +157,7 @@ Installer targets (--target):
   lmstudio, amazonq, skill, agy-skill
 
 Options:
-  -f, --format <fmt>   auto | pytest | cargo-test | js-test | playwright-test | cypress | zig | elixir | curl-verbose | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | bazel | json-lines | generic
+  -f, --format <fmt>   auto | pytest | cargo-test | js-test | playwright-test | cypress | zig | elixir | curl-verbose | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | bazel | bundler | json-lines | generic
   --max-lines <n>      Soft line cap for generic fallback (default: 120)
   --max-tokens <n>     Soft token cap for output, preserving diagnostics and summaries
   --file <path>        Compress a log file instead of a command or stdin (reads only the tail)

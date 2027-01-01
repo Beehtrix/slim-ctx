@@ -104,6 +104,17 @@ export function detectFormat(text) {
     return 'gh-actions';
   }
 
+  // webpack stats output and esbuild bundle summaries. The banner, or asset rows together with module
+  // groups, must be present so ordinary build logs stay `build`.
+  if (
+    /^webpack \d+\.\d+\.\d+ compiled /m.test(sample) ||
+    (/^asset \S+ [\d.]+ (?:bytes|[KMG]iB)\b/m.test(sample) &&
+      /^(?:cacheable modules|runtime modules|orphan modules|modules by path) /m.test(sample)) ||
+    (/^\s*⚡ Done in \d+ms/m.test(sample) && /^\s+\S+\s+[\d.]+[kmg]?b\s*$/im.test(sample))
+  ) {
+    return 'bundler';
+  }
+
   // Bazel build/test logs: action progress, INFO banners or test results. Checked
   // before the search heuristic: Bazel compiler diagnostics look like `path:line:col`.
   const bazelProgress = /^\[\d[\d,]* \/ [\d,]+\] /m.test(sample) ||

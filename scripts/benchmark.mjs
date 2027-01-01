@@ -225,6 +225,20 @@ export function buildFixtures() {
     'Job completed: failure',
   ].map((line, i) => `2026-12-29T06:24:13.${String(i).padStart(9, '0')}Z ${line}`).join('\n');
 
+  // webpack build with one missing import.
+  const webpackLog = [
+    ...Array.from({ length: 25 }, (_, i) => `asset chunk-${i}.js ${i + 10} KiB [emitted] [minimized] (name: chunk-${i})`),
+    'runtime modules 663 bytes 3 modules',
+    'cacheable modules 1.5 MiB',
+    '  modules by path ./node_modules/ 1.4 MiB',
+    ...Array.from({ length: 30 }, (_, i) => `    ./node_modules/pkg/file-${i}.js 4 KiB [built] [code generated]`),
+    '  ./src/index.js 225 bytes [built] [code generated]',
+    "ERROR in ./src/app.js 3:0-25",
+    "Module not found: Error: Can't resolve './missing' in '/app/src'",
+    ' @ ./src/index.js 1:0-20',
+    'webpack 5.90.0 compiled with 1 error in 2345 ms',
+  ].join('\n');
+
   // 14. Bazel build/test run with progress chatter and one failing test target.
   const bazelLog = [
     'Loading: 0 packages loaded',
@@ -365,6 +379,7 @@ export function buildFixtures() {
     { name: 'zig test (50 pass, 1 error)', raw: zigRun },
     { name: 'cypress run (40 pass, 1 fail)', raw: cypressRun },
     { name: 'mix test (1800 pass, 1 fail)', raw: elixirRun },
+    { name: 'webpack build (25 assets, 1 error)', raw: webpackLog },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
     { name: 'GitHub Actions (runner metadata, failed step)', raw: actionsLog },
     { name: 'Bazel build/test (progress chatter, 1 failed target)', raw: bazelLog },

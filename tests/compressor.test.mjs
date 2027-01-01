@@ -1342,3 +1342,61 @@ test('CLI --keep-pattern is repeatable and rejects an invalid regex before runni
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('folds clean webpack assets and modules but keeps ERROR and WARNING blocks and the summary', () => {
+  const raw = [
+    ...Array.from({ length: 6 }, (_, i) => `asset chunk-${i}.js ${i + 10} KiB [emitted] [minimized] (name: chunk-${i})`),
+    'runtime modules 663 bytes 3 modules',
+    'cacheable modules 1.5 MiB',
+    '  modules by path ./node_modules/ 1.4 MiB',
+    '    ./node_modules/pkg/a.js 4 KiB [built] [code generated]',
+    '    ./node_modules/pkg/b.js 4 KiB [built] [code generated]',
+    '  ./src/index.js 225 bytes [built] [code generated]',
+    'ERROR in ./src/app.js 3:0-25',
+    "Module not found: Error: Can't resolve './missing' in '/app/src'",
+    ' @ ./src/index.js 1:0-20',
+    '',
+    'WARNING in ./src/util.js 9:4-12',
+    'export "helper" (imported as "helper") was not found in ./lib',
+    'webpack 5.90.0 compiled with 1 error and 1 warning in 2345 ms',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'bundler');
+  assert.match(output, /asset and module lines omitted/);
+  assert.doesNotMatch(output, /chunk-3\.js|node_modules\/pkg/);
+  for (const kept of [
+    'ERROR in ./src/app.js 3:0-25',
+    "Can't resolve './missing'",
+    '@ ./src/index.js 1:0-20',
+    'WARNING in ./src/util.js 9:4-12',
+    'was not found in ./lib',
+    'webpack 5.90.0 compiled with 1 error and 1 warning in 2345 ms',
+  ]) {
+    assert.ok(output.includes(kept), `missing: ${kept}`);
+  }
+});
+
+test('a clean webpack build keeps its compiled line, and esbuild size rows fold', () => {
+  const clean = compressOutput(
+    ['asset main.js 244 KiB [emitted] [minimized] (name: main)', 'cacheable modules 1.5 MiB', 'webpack 5.90.0 compiled successfully in 1234 ms'].join('\n'),
+  );
+  assert.equal(clean.format, 'bundler');
+  assert.match(clean.output, /webpack 5\.90\.0 compiled successfully in 1234 ms/);
+
+  const esbuild = compressOutput(
+    ['  dist/app.js      144.2kb', '  dist/app.css       2.1kb', '', '⚡ Done in 12ms'].join('\n'),
+  );
+  assert.equal(esbuild.format, 'bundler');
+  assert.match(esbuild.output, /⚡ Done in 12ms/);
+  assert.doesNotMatch(esbuild.output, /144\.2kb/);
+
+  const failed = compressOutput(
+    ['  dist/app.js  144.2kb', '✘ [ERROR] Could not resolve "./missing"', '', '    src/app.js:1:7:', "      1 │ import x from './missing'", '⚡ Done in 12ms'].join('\n'),
+  );
+  assert.match(failed.output, /Could not resolve "\.\/missing"/);
+  assert.match(failed.output, /src\/app\.js:1:7:/);
+});
+
+test('does not detect bundler for a lone asset-looking line', () => {
+  assert.notEqual(compressOutput('asset main.js 244 KiB [emitted]\nnothing else').format, 'bundler');
+});

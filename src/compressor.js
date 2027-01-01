@@ -476,6 +476,37 @@ function compressElixir(lines) {
   return out;
 }
 
+// webpack / esbuild: fold clean asset rows, module trees and esbuild size rows. ERROR/WARNING blocks, module
+// paths with positions, and the compiled/Done summary stay.
+const BUNDLER_FOLD_RES = [
+  /^asset \S+ [\d.]+ (?:bytes|[KMG]iB) \[(?:emitted|compared for emit|cached)\].*$/,
+  /^\s*(?:runtime|cacheable|orphan|built|code generated|javascript|css|asset|dependent) modules [\d.]+ (?:bytes|[KMG]iB).*$/,
+  /^\s*modules by (?:path|extension|mime type) \S+.*$/,
+  /^\s*(?:\.{1,2}\/|\(webpack\)|webpack\/|external )\S*(?: [\d.]+ (?:bytes|[KMG]iB))? \[(?:built|code generated|optional|cached|orphan)\](?: \[(?:built|code generated|cached|orphan)\])*\s*$/,
+  /^\s+[^\s│]+\s+[\d.]+[kmg]?b\s*$/i,
+];
+
+function compressBundler(lines) {
+  const out = [];
+  let omitted = 0;
+  const flush = () => {
+    if (omitted > 0) {
+      out.push(`... (${omitted} asset and module lines omitted)`);
+      omitted = 0;
+    }
+  };
+  for (const line of lines) {
+    if (!ERROR_LINE_RE.test(line) && BUNDLER_FOLD_RES.some((re) => re.test(line))) {
+      omitted += 1;
+      continue;
+    }
+    flush();
+    out.push(line);
+  }
+  flush();
+  return out;
+}
+
 function compressGitDiff(lines, contextLines = 2) {
   const out = [];
   let hunkLines = [];
@@ -1349,6 +1380,9 @@ export function compressOutput(rawText, options = {}) {
       break;
     case 'elixir':
       resultLines = compressElixir(rawLines);
+      break;
+    case 'bundler':
+      resultLines = compressBundler(rawLines);
       break;
     case 'git-diff':
       resultLines = compressGitDiff(rawLines, contextLines);
