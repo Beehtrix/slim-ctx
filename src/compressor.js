@@ -295,6 +295,40 @@ function compressJsTest(lines) {
   return out;
 }
 
+// `cypress run`: fold decorative box borders, the Run Starting info box, passing
+// mocha-style `✓` rows and passing spec rows in the Run Finished table. Failing
+// tests, assertion errors, screenshot/video paths and result counts are kept.
+const CYPRESS_BORDER_RE = /^\s*(?:[┌└├╞╘╒][─═┬┴┼╪]*[┐┘┤╡╛╕]?|[─═]{10,})\s*$/;
+
+function compressCypress(lines) {
+  const out = [];
+  let omitted = 0;
+  let inStart = false;
+  const flush = () => {
+    if (omitted > 0) {
+      out.push(`... (${omitted} passing test and banner lines omitted)`);
+      omitted = 0;
+    }
+  };
+  for (const line of lines) {
+    if (/^\s*\(Run Starting\)\s*$/.test(line)) inStart = true;
+    else if (/^\s*Running:\s/.test(line)) inStart = false;
+    const isFolded =
+      CYPRESS_BORDER_RE.test(line) ||
+      (inStart && /^\s*│.*│\s*$/.test(line)) ||
+      /^\s+✓\s/.test(line) ||
+      /^\s*│\s+✔\s+\S+\.(?:cy|spec)\.\S+\s/.test(line);
+    if (isFolded) {
+      omitted += 1;
+      continue;
+    }
+    flush();
+    out.push(line);
+  }
+  flush();
+  return out;
+}
+
 function compressGitDiff(lines, contextLines = 2) {
   const out = [];
   let hunkLines = [];
@@ -1130,6 +1164,9 @@ export function compressOutput(rawText, options = {}) {
       break;
     case 'js-test':
       resultLines = compressJsTest(rawLines);
+      break;
+    case 'cypress':
+      resultLines = compressCypress(rawLines);
       break;
     case 'git-diff':
       resultLines = compressGitDiff(rawLines, contextLines);

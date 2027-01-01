@@ -752,3 +752,68 @@ test('GitHub Actions benchmark fixture reduces timestamp overhead while keeping 
   assert.match(result.output, /    at run \(src\/check\.js:42:7\)/);
   assert.match(result.output, /Job completed: failure/);
 });
+
+test('folds Cypress banners and passing rows but keeps failures, screenshots and counts', () => {
+  const raw = [
+    '  (Run Starting)',
+    '  ┌────────────────────────┐',
+    '  │ Cypress:   13.6.0      │',
+    '  │ Browser:   Electron    │',
+    '  └────────────────────────┘',
+    '  Running:  login.cy.js                    (1 of 2)',
+    '  Login',
+    '    ✓ shows form (120ms)',
+    '    ✓ accepts input (80ms)',
+    '    1) fails on bad pw',
+    '  2 passing (2s)',
+    '  1 failing',
+    '  1) Login',
+    '       fails on bad pw:',
+    "     AssertionError: expected 'a' to equal 'b'",
+    '      at Context.eval (webpack:///./cypress/e2e/login.cy.js:12:0)',
+    '  (Screenshots)',
+    '  -  /app/cypress/screenshots/login.cy.js/fails (failed).png   (1280x720)',
+    '  (Run Finished)',
+    '  │ ✔  home.cy.js                  00:01        3        3        -        -        - │',
+    '  │ ✖  login.cy.js                 00:02        3        2        1        -        - │',
+    '    ✖  1 of 2 failed (50%)',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'cypress');
+  assert.doesNotMatch(output, /shows form/);
+  assert.doesNotMatch(output, /Electron/);
+  assert.doesNotMatch(output, /home\.cy\.js/);
+  for (const kept of [
+    'Running:  login.cy.js',
+    '1) fails on bad pw',
+    "AssertionError: expected 'a' to equal 'b'",
+    'login.cy.js:12:0',
+    '/app/cypress/screenshots/login.cy.js/fails (failed).png',
+    '2 passing (2s)',
+    '1 failing',
+    '✖  login.cy.js',
+    '1 of 2 failed (50%)',
+    'passing test and banner lines omitted',
+  ]) {
+    assert.ok(output.includes(kept), `missing: ${kept}`);
+  }
+});
+
+test('an all-passing Cypress run keeps the final summary', () => {
+  const raw = [
+    '  Running:  a.cy.js                    (1 of 1)',
+    '    ✓ works (10ms)',
+    '  1 passing (1s)',
+    '  (Run Finished)',
+    '  │ ✔  a.cy.js    00:01    1    1    -    -    - │',
+    '    ✔  All specs passed!    00:01    1    1    -    -    -',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'cypress');
+  assert.match(output, /1 passing \(1s\)/);
+  assert.match(output, /All specs passed!/);
+});
+
+test('does not detect cypress for a bare Running: line', () => {
+  assert.notEqual(compressOutput('Running: tests now\nok').format, 'cypress');
+});

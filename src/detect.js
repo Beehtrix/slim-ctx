@@ -51,6 +51,14 @@ export function detectFormat(text) {
     return 'docker-build';
   }
 
+  // Cypress `run`: banner sections and the `Running: spec.cy.js (1 of N)` header.
+  if (
+    /^\s*\((?:Run Starting|Run Finished)\)\s*$/m.test(sample) ||
+    /^\s*Running:\s+\S+\s+\(\d+ of \d+\)\s*$/m.test(sample)
+  ) {
+    return 'cypress';
+  }
+
   // The runner prefixes exported logs with UTC timestamps and workflow markers.
   // A timestamp alone would also match ordinary application logs.
   const actionMarker = /^##\[(?:group|endgroup|error|warning|notice|debug)\]/i;

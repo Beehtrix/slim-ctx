@@ -225,6 +225,31 @@ export function buildFixtures() {
     'Job completed: failure',
   ].map((line, i) => `2026-12-29T06:24:13.${String(i).padStart(9, '0')}Z ${line}`).join('\n');
 
+  // cypress run with one failing spec.
+  const cypressRun = [
+    '  (Run Starting)',
+    '  ┌──────────────────────────────┐',
+    '  │ Cypress:        13.6.0       │',
+    '  │ Browser:        Electron 118 │',
+    '  │ Node Version:   v20.10.0     │',
+    '  └──────────────────────────────┘',
+    '  Running:  login.cy.js                                   (1 of 1)',
+    '  Login',
+    ...Array.from({ length: 40 }, (_, i) => `    ✓ case ${i} (${i + 10}ms)`),
+    '    1) fails on bad password',
+    '  40 passing (9s)',
+    '  1 failing',
+    '  1) Login',
+    '       fails on bad password:',
+    '     AssertionError: expected \'Welcome\' to equal \'Sign in\'',
+    '      at Context.eval (webpack:///./cypress/e2e/login.cy.js:12:0)',
+    '  (Screenshots)',
+    '  -  /app/cypress/screenshots/login.cy.js/fails on bad password (failed).png   (1280x720)',
+    '  (Run Finished)',
+    '  │ ✖  login.cy.js                  00:09       41       40        1        -        - │',
+    '    ✖  1 of 1 failed (100%)',
+  ].join('\n');
+
   return [
     { name: 'pytest (120 pass, 1 fail)', raw: pytest },
     { name: 'cargo test (55 build, 140 pass, 1 fail)', raw: cargoTest },
@@ -246,6 +271,7 @@ export function buildFixtures() {
     },
 
     { name: 'Docker build (60 transfers)', raw: dockerBuild },
+    { name: 'cypress run (40 pass, 1 fail)', raw: cypressRun },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
     { name: 'GitHub Actions (runner metadata, failed step)', raw: actionsLog },
   ];
