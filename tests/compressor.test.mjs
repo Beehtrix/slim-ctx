@@ -432,6 +432,50 @@ test('CLI preserves piped compression and JSON output', () => {
   }
 });
 
+test('quiet-on-pass keeps only clean summaries and falls back for diagnostics', () => {
+  const passing = compressOutput('running checks\nAll tests passed\n', {
+    quietOnPass: true,
+    exitCode: 0,
+  });
+  assert.equal(passing.output, 'All tests passed');
+
+  const warning = compressOutput('running checks\nwarning: deprecated option\nAll tests passed\n', {
+    quietOnPass: true,
+    exitCode: 0,
+  });
+  assert.match(warning.output, /warning: deprecated option/);
+
+  const failed = compressOutput('running checks\n1 failed, 2 passed\n', {
+    quietOnPass: true,
+    exitCode: 1,
+  });
+  assert.equal(failed.output, 'running checks\n1 failed, 2 passed');
+});
+
+test('CLI --quiet-on-pass emits the summary and preserves nonzero output', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-quiet-'));
+  try {
+    const env = { ...process.env, SLIM_CTX_STATS_PATH: join(dir, 'stats.json') };
+    const pass = execFileSync(process.execPath, [BIN, '--quiet-on-pass'], {
+      input: 'running checks\nAll tests passed\n',
+      encoding: 'utf8',
+      env,
+    });
+    assert.match(pass, /All tests passed/);
+    assert.doesNotMatch(pass, /running checks/);
+
+    const script = JSON.stringify("console.error('error: broken'); process.exit(1)");
+    const failed = spawnSync(process.execPath, [BIN, '--quiet-on-pass', '--', JSON.stringify(process.execPath), '-e', script], {
+      encoding: 'utf8',
+      env,
+    });
+    assert.notEqual(failed.status, 0);
+    assert.match(failed.stdout, /error: broken/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('compresses Roblox FLog and Studio Output while preserving Stack Begin/End and script errors', () => {
   const robloxLog = [
     ...Array.from({ length: 40 }, (_, i) => `2026-12-26T20:10:${String(i).padStart(2, '0')}.123Z,1.${i},2954,6 [FLog::LocalStorage] Save key=${i}`),
@@ -742,6 +786,96 @@ test('GitHub Actions is available through both CLI and MCP format override', asy
 });
 
 
+test('detects and compresses passing Bazel build progress without losing summaries', () => {
+  const raw = [
+    'Loading: 0 packages loaded',
+    'Loading: 24 packages loaded',
+    'Analyzing: target //app:server (25 packages loaded, 140 targets configured)',
+    '[1,200 / 2,400] [Prepa] Compiling app/service.cc',
+    '[2,400 / 2,400] Linking app/server',
+    'INFO: Analyzed target //app:server (32 packages loaded, 210 targets configured).',
+    'INFO: Found 1 target...',
+    'WARNING: /home/dev/app/BUILD:14:11: in cc_library rule //app:core: unused dependency //lib:legacy',
+    'Target //app:server up-to-date:',
+    '  bazel-bin/app/server',
+    'INFO: Elapsed time: 4.512s, Critical Path: 3.81s',
+    'INFO: 40 processes: 12 internal, 28 linux-sandbox.',
+    'INFO: Build completed successfully, 321 total actions',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'bazel');
+  assert.match(output, /Bazel progress lines omitted/);
+  assert.doesNotMatch(output, /\[1,200 \/ 2,400\]/);
+  assert.doesNotMatch(output, /Loading: 24 packages loaded/);
+  assert.match(output, /WARNING: \/home\/dev\/app\/BUILD:14:11/);
+  assert.match(output, /bazel-bin\/app\/server/);
+  assert.match(output, /INFO: Elapsed time: 4\.512s/);
+  assert.match(output, /INFO: 40 processes: 12 internal, 28 linux-sandbox\./);
+  assert.match(output, /INFO: Build completed successfully, 321 total actions/);
+});
+
+test('Bazel failures keep errors, warnings, failing targets and test log paths', () => {
+  const raw = [
+    'Loading: 0 packages loaded',
+    'Analyzing: target //app:core (12 packages loaded)',
+    ...Array.from({ length: 12 }, (_, i) => `[${i + 1},100 / 2,400] Compiling app/unit_${i}.cc`),
+    'INFO: Analyzed target //app:core (14 packages loaded, 90 targets configured).',
+    'INFO: Found 1 target and 1 test target...',
+    ...Array.from({ length: 8 }, (_, i) => `app/unit_${i}.cc:42:9: error: expected ';' before 'return'`),
+    'ERROR: /home/dev/app/BUILD:12:11: in cc_library rule //app:core: Compilation of target failed',
+    'WARNING: /home/dev/app/BUILD:14:11: in cc_library rule //app:core: unused dependency //lib:legacy',
+    'INFO: From Testing //app:core_tests:',
+    '==================== Test output for //app:core_tests:',
+    '//app:util_tests (cached) PASSED in 0.4s',
+    'FAIL: //app:core_tests (see /home/dev/.cache/bazel/_bazel_dev/out/execroot/app/bazel-out/k8-fastbuild/testlogs/app/core_tests/test.log)',
+    '//app:core_tests FAILED in 2.3s',
+    'Executed 2 out of 3 tests: 2 tests pass and 1 fails locally.',
+    'INFO: Elapsed time: 18.452s, Critical Path: 12.31s',
+    'FAILED: Build did NOT complete successfully (45 packages loaded, 210 targets configured)',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'bazel');
+  assert.match(output, /app\/unit_7\.cc:42:9: error: expected ';' before 'return'/);
+  assert.match(output, /ERROR: \/home\/dev\/app\/BUILD:12:11/);
+  assert.match(output, /WARNING: \/home\/dev\/app\/BUILD:14:11/);
+  assert.match(output, /FAIL: \/\/app:core_tests \(see .*core_tests\/test\.log\)/);
+  assert.match(output, /\/\/app:core_tests FAILED in 2\.3s/);
+  assert.match(output, /Executed 2 out of 3 tests: 2 tests pass and 1 fails locally\./);
+  assert.match(output, /FAILED: Build did NOT complete successfully/);
+  assert.doesNotMatch(output, /\/\/app:util_tests/);
+  assert.doesNotMatch(output, /\[1,100 \/ 2,400\]/);
+});
+
+test('Bazel logs with ordinary application output stay generic', () => {
+  const generic = 'INFO: start\nLoading: 5 items\n[1 / 2] step done\nINFO: finished';
+  assert.notEqual(compressOutput(generic).format, 'bazel');
+});
+
+test('Bazel is available through CLI and MCP format override', async () => {
+  const raw = 'Loading: 0 packages loaded\nINFO: Analyzed target //a:b (1 package loaded)\nINFO: Build completed successfully, 1 total action';
+  const env = { ...process.env, SLIM_CTX_NO_SAVE: '1', SLIM_CTX_DATA_DIR: mkdtempSync(join(tmpdir(), 'slim-bazel-')) };
+  try {
+    const result = JSON.parse(execFileSync(process.execPath, [BIN, '--format', 'bazel', '--json'], {input: raw, env, encoding: 'utf8'}));
+    assert.equal(result.format, 'bazel');
+    assert.match(result.output, /INFO: Build completed successfully/);
+    const list = await handleRpcMessage({jsonrpc: '2.0', id: 95, method: 'tools/list'});
+    const tool = list.result.tools.find((t) => t.name === 'compress_text');
+    assert.ok(tool.inputSchema.properties.format.enum.includes('bazel'));
+  } finally {
+    rmSync(env.SLIM_CTX_DATA_DIR, {recursive: true, force: true});
+  }
+});
+
+test('Bazel benchmark fixture folds progress chatter while keeping the failed target', () => {
+  const fixture = buildFixtures().find((item) => item.name.startsWith('Bazel'));
+  const result = compressOutput(fixture.raw);
+  assert.equal(result.format, 'bazel');
+  assert.ok(result.stats.savedPct > 30, `expected >30% saved, got ${result.stats.savedPct}%`);
+  assert.match(result.output, /FAIL: \/\/app:core_tests \(see .*core_tests\/test\.log\)/);
+  assert.match(result.output, /Executed 2 out of 3 tests: 2 tests pass and 1 fails locally\./);
+  assert.match(result.output, /app\/service_7\.cc:42:9: warning/);
+});
+
 test('GitHub Actions benchmark fixture reduces timestamp overhead while keeping the failed step', () => {
   const fixture = buildFixtures().find((item) => item.name.startsWith('GitHub Actions'));
   const result = compressOutput(fixture.raw);
@@ -751,4 +885,136 @@ test('GitHub Actions benchmark fixture reduces timestamp overhead while keeping 
   assert.match(result.output, /##\[error\]Process completed with exit code 1\./);
   assert.match(result.output, /    at run \(src\/check\.js:42:7\)/);
   assert.match(result.output, /Job completed: failure/);
+});
+
+test('folds passing Playwright test runner lines and keeps failures, retries and the summary', () => {
+  const pass = Array.from({ length: 6 }, (_, i) => `  ✓  ${i + 1} [chromium] › tests/app.spec.ts:${i + 3}:5 › case ${i} (${i + 1}.2s)`);
+  const raw = [
+    'Running 9 tests using 2 workers',
+    '',
+    ...pass,
+    '  ✘  7 [chromium] › tests/app.spec.ts:40:5 › login fails (5.0s)',
+    '  ✓  8 [chromium] › tests/app.spec.ts:50:5 › flaky one (retry #1) (1.1s)',
+    '  -  9 [chromium] › tests/app.spec.ts:60:5 › skipped one',
+    '',
+    '  1) [chromium] › tests/app.spec.ts:40:5 › login fails ─────────────────',
+    '',
+    '    Error: expect(received).toBe(expected) // Object.is equality',
+    '',
+    '    Expected: "Welcome"',
+    '    Received: "Sign in"',
+    '',
+    '      at tests/app.spec.ts:42:31',
+    '',
+    '    Error Context: test-results/app-login-fails/error-context.md',
+    '',
+    '  1 failed',
+    '    [chromium] › tests/app.spec.ts:40:5 › login fails',
+    '  1 flaky',
+    '    [chromium] › tests/app.spec.ts:50:5 › flaky one',
+    '  1 skipped',
+    '  6 passed (12.3s)',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'playwright-test');
+  assert.match(output, /\.\.\. \(6 passing test lines omitted\)/);
+  assert.doesNotMatch(output, /case 3/);
+  for (const kept of [
+    '✘  7 [chromium] › tests/app.spec.ts:40:5 › login fails',
+    'flaky one (retry #1)',
+    'skipped one',
+    'Expected: "Welcome"',
+    'Received: "Sign in"',
+    'at tests/app.spec.ts:42:31',
+    'test-results/app-login-fails/error-context.md',
+    '1 failed',
+    '1 flaky',
+    '6 passed (12.3s)',
+  ]) {
+    assert.ok(output.includes(kept), `missing: ${kept}`);
+  }
+});
+
+test('folds Playwright line reporter progress and leaves an all-passing run summary', () => {
+  const raw = [
+    'Running 4 tests using 1 worker',
+    ...Array.from({ length: 4 }, (_, i) => `[${i + 1}/4] [firefox] › a.spec.ts:${i + 1}:1 › test ${i}`),
+    '  4 passed (3.0s)',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'playwright-test');
+  assert.match(output, /4 passing test lines omitted/);
+  assert.match(output, /4 passed \(3\.0s\)/);
+});
+
+test('does not treat ordinary check-marked output as a Playwright run', () => {
+  const raw = ['  ✓ works (12ms)', '  ✓ also works (3ms)', '  ✓ more (1ms)', 'Tests 3 passed'].join('\n');
+  assert.notEqual(compressOutput(raw).format, 'playwright-test');
+});
+
+test('folds curl -v chatter but keeps the request, status, key headers, errors and body', () => {
+  const raw = [
+    '*   Trying 93.184.216.34:443...',
+    '* Connected to api.example.com (93.184.216.34) port 443',
+    '* ALPN: curl offers h2,http/1.1',
+    '* TLSv1.3 (OUT), TLS handshake, Client hello (1):',
+    '* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384',
+    '* Server certificate:',
+    '*  subject: CN=api.example.com',
+    '> GET /v1/items HTTP/2',
+    '> Host: api.example.com',
+    '> User-Agent: curl/8.4.0',
+    '> Accept: */*',
+    '>',
+    '< HTTP/2 429',
+    '< content-type: application/json',
+    '< retry-after: 30',
+    '< x-ratelimit-remaining: 0',
+    '< server: nginx',
+    '< date: Fri, 01 Jan 2027 00:00:00 GMT',
+    '<',
+    '{ [120 bytes data]',
+    '{"error":"rate limited"}',
+    '* Connection #0 to host api.example.com left intact',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'curl-verbose');
+  for (const kept of [
+    '> GET /v1/items HTTP/2',
+    '< HTTP/2 429',
+    '< content-type: application/json',
+    '< retry-after: 30',
+    '< x-ratelimit-remaining: 0',
+    '{"error":"rate limited"}',
+    'connection and header lines omitted',
+  ]) {
+    assert.ok(output.includes(kept), `missing: ${kept}`);
+  }
+  for (const dropped of ['User-Agent', 'Client hello', '< server:', 'bytes data']) {
+    assert.ok(!output.includes(dropped), `should fold: ${dropped}`);
+  }
+});
+
+test('keeps curl connection and TLS errors from a failed verbose request', () => {
+  const raw = [
+    '* Host bad.example.com:443 was resolved.',
+    '*   Trying 10.0.0.1:443...',
+    '* Failed to connect to bad.example.com port 443 after 5000 ms: Couldn\'t connect to server',
+    '* SSL certificate problem: unable to get local issuer certificate',
+    '> GET / HTTP/1.1',
+    '> Host: bad.example.com',
+    '< HTTP/1.1 401 Unauthorized',
+    '< www-authenticate: Bearer realm="api"',
+    'curl: (35) error:0A000086:SSL routines::certificate verify failed',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'curl-verbose');
+  for (const kept of ['Failed to connect', 'SSL certificate problem', '401 Unauthorized', 'www-authenticate', 'curl: (35)']) {
+    assert.ok(output.includes(kept), `missing: ${kept}`);
+  }
+});
+
+test('does not detect curl-verbose without request and response markers', () => {
+  const raw = ['* bullet one', '* bullet two', '* bullet three'].join('\n');
+  assert.notEqual(compressOutput(raw).format, 'curl-verbose');
 });
