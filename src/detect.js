@@ -51,6 +51,15 @@ export function detectFormat(text) {
     return 'docker-build';
   }
 
+  // Zig compiler diagnostics, `zig test` progress and `zig build` summaries.
+  if (
+    /^\S+\.zig:\d+:\d+: (?:error|note):/m.test(sample) ||
+    /^Build Summary: \d+\/\d+ steps? succeeded/m.test(sample) ||
+    (sample.match(/^(?:Test \[\d+\/\d+\] |\d+\/\d+ )\S.*?\.{3}\s?(?:OK|FAIL|SKIP)\b/gm) || []).length >= 2
+  ) {
+    return 'zig';
+  }
+
   // The runner prefixes exported logs with UTC timestamps and workflow markers.
   // A timestamp alone would also match ordinary application logs.
   const actionMarker = /^##\[(?:group|endgroup|error|warning|notice|debug)\]/i;

@@ -295,6 +295,32 @@ function compressJsTest(lines) {
   return out;
 }
 
+// `zig build` / `zig test`: fold passing test lines and successful build-step
+// tree rows. Compiler errors, notes, failing tests and summaries are kept.
+const ZIG_PASS_RE = /^(?:Test \[\d+\/\d+\] |\d+\/\d+ )\S.*?\.{3}\s?OK\s*$/;
+const ZIG_STEP_OK_RE = /^\s*(?:[+└├]-|[└├]─)\s.*\b(?:success|cached)\b(?!.*\b(?:fail|error))/i;
+
+function compressZig(lines) {
+  const out = [];
+  let omitted = 0;
+  const flush = () => {
+    if (omitted > 0) {
+      out.push(`... (${omitted} passing test and build step lines omitted)`);
+      omitted = 0;
+    }
+  };
+  for (const line of lines) {
+    if (ZIG_PASS_RE.test(line) || ZIG_STEP_OK_RE.test(line)) {
+      omitted += 1;
+      continue;
+    }
+    flush();
+    out.push(line);
+  }
+  flush();
+  return out;
+}
+
 function compressGitDiff(lines, contextLines = 2) {
   const out = [];
   let hunkLines = [];
@@ -1130,6 +1156,9 @@ export function compressOutput(rawText, options = {}) {
       break;
     case 'js-test':
       resultLines = compressJsTest(rawLines);
+      break;
+    case 'zig':
+      resultLines = compressZig(rawLines);
       break;
     case 'git-diff':
       resultLines = compressGitDiff(rawLines, contextLines);

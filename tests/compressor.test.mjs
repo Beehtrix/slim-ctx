@@ -752,3 +752,50 @@ test('GitHub Actions benchmark fixture reduces timestamp overhead while keeping 
   assert.match(result.output, /    at run \(src\/check\.js:42:7\)/);
   assert.match(result.output, /Job completed: failure/);
 });
+
+test('folds passing zig test lines and build steps but keeps compiler errors, notes and the summary', () => {
+  const raw = [
+    ...Array.from({ length: 5 }, (_, i) => `Test [${i + 1}/6] test.case ${i}... OK`),
+    'Test [6/6] test.broken... FAIL (TestUnexpectedResult)',
+    'src/main.zig:10:5: error: expected type \'u32\', found \'i32\'',
+    '    const x: u32 = y;',
+    'src/main.zig:3:1: note: function declared here',
+    'Build Summary: 1/3 steps succeeded; 1 failed; 5/6 tests passed; 1 failed',
+    'test transitive failure',
+    '+- run test 5 passed 1 failed',
+    '   +- zig test Debug native success 1s',
+    '   +- zig test Debug native 1 errors',
+    'error: the following command exited with error code 1:',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'zig');
+  assert.match(output, /passing test and build step lines omitted/);
+  assert.doesNotMatch(output, /test\.case 2/);
+  for (const kept of [
+    'test.broken... FAIL',
+    'src/main.zig:10:5: error:',
+    'src/main.zig:3:1: note:',
+    'Build Summary: 1/3 steps succeeded',
+    '+- run test 5 passed 1 failed',
+    'zig test Debug native 1 errors',
+    'error: the following command exited with error code 1',
+  ]) {
+    assert.ok(output.includes(kept), `missing: ${kept}`);
+  }
+});
+
+test('an all-passing zig test run keeps its final line', () => {
+  const raw = [
+    ...Array.from({ length: 4 }, (_, i) => `${i + 1}/4 main.test.case ${i}...OK`),
+    'All 4 tests passed.',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'zig');
+  assert.match(output, /All 4 tests passed\./);
+  assert.doesNotMatch(output, /case 1\.\.\./);
+});
+
+test('does not detect zig for unrelated progress fractions', () => {
+  const raw = ['1/3 done...OK', 'misc line'].join('\n');
+  assert.notEqual(compressOutput(raw).format, 'zig');
+});

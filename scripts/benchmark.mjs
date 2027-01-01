@@ -225,6 +225,16 @@ export function buildFixtures() {
     'Job completed: failure',
   ].map((line, i) => `2026-12-29T06:24:13.${String(i).padStart(9, '0')}Z ${line}`).join('\n');
 
+  // zig test with one compiler error.
+  const zigRun = [
+    ...Array.from({ length: 50 }, (_, i) => `Test [${i + 1}/51] test.case ${i}... OK`),
+    'src/main.zig:10:5: error: expected type \'u32\', found \'i32\'',
+    '    const x: u32 = y;',
+    '                   ^',
+    'src/main.zig:3:1: note: function declared here',
+    'Build Summary: 1/3 steps succeeded; 1 failed',
+  ].join('\n');
+
   return [
     { name: 'pytest (120 pass, 1 fail)', raw: pytest },
     { name: 'cargo test (55 build, 140 pass, 1 fail)', raw: cargoTest },
@@ -246,6 +256,7 @@ export function buildFixtures() {
     },
 
     { name: 'Docker build (60 transfers)', raw: dockerBuild },
+    { name: 'zig test (50 pass, 1 error)', raw: zigRun },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
     { name: 'GitHub Actions (runner metadata, failed step)', raw: actionsLog },
   ];
