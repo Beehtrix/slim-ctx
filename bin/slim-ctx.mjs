@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { compressOutput, formatStatsLine } from '../src/compressor.js';
+import { compressOutput, formatStatsLine, isValidTokenBudget } from '../src/compressor.js';
 import { runCommand } from '../src/runner.js';
 import { startMcpServer } from '../src/mcp.js';
 import { runInstall, runUninstall } from '../src/installer.js';
@@ -75,6 +75,10 @@ function parseArgs(argv) {
     } else if (arg === '--max-lines' && argv[i + 1]) {
       opts.maxLines = Number(argv[i + 1]) || 120;
       i += 1;
+    } else if (arg === '--max-tokens') {
+      opts.maxTokens = Number(argv[i + 1]);
+      i += 1;
+      if (!isValidTokenBudget(opts.maxTokens)) throw new Error('--max-tokens requires a positive integer');
     } else if (arg === '--context' && argv[i + 1]) {
       opts.contextLines = Math.max(0, Number(argv[i + 1]) || 2);
       i += 1;
@@ -124,8 +128,9 @@ Installer targets (--target):
   lmstudio, amazonq, skill, agy-skill
 
 Options:
-  -f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | json-lines | generic
+  -f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | json-lines | generic
   --max-lines <n>      Soft line cap for generic fallback (default: 120)
+  --max-tokens <n>     Soft token cap for output, preserving diagnostics and summaries
   --context <n>        Unchanged lines kept around git diff hunks (default: 2)
   --no-stats           Omit the token-savings header line
   --json               Output structured JSON { format, output, stats }
@@ -275,6 +280,7 @@ async function main() {
   const result = compressOutput(rawOutput, {
     format: opts.format,
     maxLines: opts.maxLines,
+    maxTokens: opts.maxTokens,
     contextLines: opts.contextLines,
   });
   recordRun(result);

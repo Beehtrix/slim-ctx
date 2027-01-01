@@ -37,7 +37,9 @@ You can also pipe straight into it: `docker logs api --tail 500 | slim-ctx`.
 
 ## Supported outputs
 
-`pytest` · `cargo test` · `vitest` · `jest` · `node --test` · `go test` · `tsc` · `eslint` · `ruff` · `unity` / `dotnet` · `roblox` · `git log` · `git diff` · `git status` · `rg`/`grep` · Playwright snapshots · build logs · NDJSON logs · timestamped logs
+`pytest` · `cargo test` · `vitest` · `jest` · `node --test` · `go test` · `tsc` · `eslint` · `ruff` · `unity` / `dotnet` · `roblox` · `git log` · `git diff` · `git status` · `rg`/`grep` · Playwright snapshots · build logs · Docker build logs · GitHub Actions logs (`gh-actions`) · NDJSON logs · timestamped logs
+
+GitHub Actions compression strips transport timestamps and folds only recognized clean runner metadata; custom, incomplete, nested and diagnostic groups remain readable.
 
 *(Measured live on `slim-ctx`'s own `npm test` run: `444 → 43 tokens (-90.3%)`, exit `0`.)*
 
@@ -77,8 +79,9 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 <summary>All CLI flags</summary>
 
 ```text
--f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | json-lines | generic
+-f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | json-lines | generic
 --max-lines <n>      Soft line cap for generic fallback (default: 120)
+--max-tokens <n>     Soft token cap for output, preserving diagnostics and summaries
 --context <n>        Unchanged lines kept around git diff hunks (default: 2)
 --no-stats           Omit the token-savings header line
 --json               Output structured JSON { format, output, stats, exitCode }
@@ -92,6 +95,13 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 --mcp                Start stdio MCP server
 ```
 </details>
+
+Use `slim-ctx --max-tokens 500 -- npm test` to limit the compressed body to about
+500 tokens (estimated at four characters per token). The stats header stays
+outside the budget. Diagnostics and summaries take priority and can exceed a
+small cap. Omit the flag to keep the default output. The same positive integer
+option is available as `maxTokens` in `compressOutput()`, `run_slim`, `compress_text`,
+and `compress_file`.
 
 ## Development
 

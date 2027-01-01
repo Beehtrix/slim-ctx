@@ -176,6 +176,55 @@ export function buildFixtures() {
     "Infinite yield possible on 'Workspace.Arena:WaitForChild(\"SpawnPad\")'",
   ].join('\n');
 
+  // 13. Docker BuildKit interleaved download progress with a final export.
+  const dockerBuild = [
+    '#1 [internal] load build definition from Dockerfile',
+    '#1 transferring dockerfile: 592B done',
+    '#1 DONE 0.0s',
+    '#2 [1/2] FROM docker.io/library/node:22',
+    ...Array.from({ length: 60 }, (_, i) => `#2 sha256:abcdef0123 ${i + 1}MB / 60MB ${i + 1}s`),
+    '#2 extracting sha256:abcdef0123 0.4s',
+    '#2 DONE 60.4s',
+    '#3 [2/2] RUN npm ci',
+    '#3 0.2 npm WARN deprecated package@example',
+    '#3 DONE 0.4s',
+    '#4 exporting to image',
+    '#4 writing image sha256:abcdef0123 done',
+    '#4 naming to docker.io/library/demo:latest done',
+    '#4 DONE 0.1s',
+  ].join('\n');
+
+  // 13. Exported GitHub Actions log (runner metadata and failed step)
+  const actionsLog = [
+    "Current runner version: '2.330.0'",
+    '##[group]Runner Image Provisioner',
+    'Hosted Compute Agent',
+    'Version: 20261215.1',
+    'Commit: abcdef123456',
+    'Build Date: 2026-12-15T12:00:00Z',
+    '##[endgroup]',
+    '##[group]Operating System',
+    'Ubuntu',
+    '24.04.3',
+    'LTS',
+    '##[endgroup]',
+    '##[group]Runner Image',
+    'Image: ubuntu-24.04',
+    'Version: 20261215.1',
+    'Included Software: https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md',
+    '##[endgroup]',
+    '##[group]Run npm test',
+    'npm test',
+    ...Array.from({ length: 20 }, (_, i) => `ok ${i + 1} - unit test`),
+    'src/check.js:42:7: unexpected value',
+    '##[warning]Retrying dependency',
+    'Error: expected true',
+    '    at run (src/check.js:42:7)',
+    '##[error]Process completed with exit code 1.',
+    '##[endgroup]',
+    'Job completed: failure',
+  ].map((line, i) => `2026-12-29T06:24:13.${String(i).padStart(9, '0')}Z ${line}`).join('\n');
+
   return [
     { name: 'pytest (120 pass, 1 fail)', raw: pytest },
     { name: 'cargo test (55 build, 140 pass, 1 fail)', raw: cargoTest },
@@ -195,7 +244,10 @@ export function buildFixtures() {
         'ERROR: ResolutionImpossible due to conflicting dependencies',
       ].join('\n'),
     },
+
+    { name: 'Docker build (60 transfers)', raw: dockerBuild },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
+    { name: 'GitHub Actions (runner metadata, failed step)', raw: actionsLog },
   ];
 }
 

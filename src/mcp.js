@@ -5,11 +5,11 @@
 
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import readline from 'node:readline';
-import { compressOutput, formatStatsLine } from './compressor.js';
+import { compressOutput, formatStatsLine, isValidTokenBudget } from './compressor.js';
 import { runCommand } from './runner.js';
 import { formatStatsReport, loadStats, recordRun } from './stats.js';
 
-const FORMATS = ['auto', 'pytest', 'cargo-test', 'js-test', 'go-test', 'lint', 'unity-dotnet', 'roblox', 'git-diff', 'git-log', 'git-status', 'search', 'snapshot', 'build', 'json-lines', 'generic'];
+const FORMATS = ['auto', 'pytest', 'cargo-test', 'js-test', 'go-test', 'lint', 'unity-dotnet', 'roblox', 'git-diff', 'git-log', 'git-status', 'search', 'snapshot', 'build', 'docker-build', 'gh-actions', 'json-lines', 'generic'];
 const MAX_RAW_ENTRIES = 5;
 const MAX_RAW_BYTES = 2 * 1024 * 1024;
 const MAX_EXPAND_LINES = 200;
@@ -61,6 +61,12 @@ function expandHint(res, rawId) {
   return ` · raw: ${rawId} (use expand_output to inspect)`;
 }
 
+const TOKEN_BUDGET = {
+  type: 'integer',
+  minimum: 1,
+  description: 'Soft token cap for the compressed body. Diagnostics and summaries may exceed it.',
+};
+
 const TOOLS = [
   {
     name: 'run_slim',
@@ -77,6 +83,7 @@ const TOOLS = [
           description: 'Optional output format override (defaults to auto).',
         },
         maxLines: { type: 'number', description: 'Soft cap for generic fallback compression (default 120).' },
+        maxTokens: TOKEN_BUDGET,
       },
       required: ['command'],
     },
@@ -93,6 +100,7 @@ const TOOLS = [
           enum: FORMATS,
         },
         maxLines: { type: 'number' },
+        maxTokens: TOKEN_BUDGET,
       },
       required: ['text'],
     },
@@ -108,6 +116,7 @@ const TOOLS = [
         tailLines: { type: 'number', description: 'Optional number of trailing lines to read (default 4000).' },
         format: { type: 'string', enum: FORMATS },
         maxLines: { type: 'number' },
+        maxTokens: TOKEN_BUDGET,
       },
       required: ['path'],
     },
@@ -167,6 +176,14 @@ export async function handleRpcMessage(msg) {
   if (method === 'tools/call') {
     const name = params?.name;
     const args = params?.arguments || {};
+    const options = { format: args.format, maxLines: args.maxLines, maxTokens: args.maxTokens };
+    if (['run_slim', 'compress_text', 'compress_file'].includes(name) &&
+        args.maxTokens !== undefined && !isValidTokenBudget(args.maxTokens)) {
+      return {
+        jsonrpc: '2.0', id,
+        result: { isError: true, content: [{ type: 'text', text: 'maxTokens must be a positive integer.' }] },
+      };
+    }
 
     if (name === 'run_slim') {
       if (!args.command || typeof args.command !== 'string') {
@@ -177,7 +194,7 @@ export async function handleRpcMessage(msg) {
         };
       }
       const run = await runCommand([args.command], { cwd: args.cwd });
-      const res = compressOutput(run.output, { format: args.format, maxLines: args.maxLines });
+      const res = compressOutput(run.output, options);
       const rawId = saveRawOutput(run.output, { command: args.command });
       recordRun(res);
       return {
@@ -192,7 +209,7 @@ export async function handleRpcMessage(msg) {
 
     if (name === 'compress_text') {
       const rawText = String(args.text ?? '');
-      const res = compressOutput(rawText, { format: args.format, maxLines: args.maxLines });
+      const res = compressOutput(rawText, options);
       const rawId = saveRawOutput(rawText, { format: res.format });
       recordRun(res);
       return {
@@ -223,7 +240,7 @@ export async function handleRpcMessage(msg) {
           result: { isError: true, content: [{ type: 'text', text: `Could not read file: ${err.message}` }] },
         };
       }
-      const res = compressOutput(slice, { format: args.format, maxLines: args.maxLines });
+      const res = compressOutput(slice, options);
       const rawId = saveRawOutput(slice, { path: args.path });
       recordRun(res);
       return {
