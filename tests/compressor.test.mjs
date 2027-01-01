@@ -1243,3 +1243,41 @@ test('playground format selector lists auto plus every format the compressor acc
   const { format } = compressOutput('sample line', { format: 'auto' });
   assert.equal(format, 'generic');
 });
+
+test('CLI --stats-only prints just the stats line, keeps the exit code and saves raw output', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-stats-only-'));
+  try {
+    const env = { ...process.env, SLIM_CTX_DATA_DIR: dir, SLIM_CTX_STATS_PATH: join(dir, 'stats.json') };
+    const run = (args, input) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env, input });
+    const sample = Array.from({ length: 40 }, (_, i) => `info ok ${i}`).join('\n') + '\nERROR: boom at app.js:9\n';
+
+    const piped = run(['--stats-only'], sample);
+    assert.equal(piped.status, 0);
+    assert.match(piped.stdout, /^\[slim-ctx:[^\]]+\] .* tok .* lines\n$/);
+    assert.doesNotMatch(piped.stdout, /boom/);
+
+    const script = join(dir, 'fail.mjs');
+    writeFileSync(script, 'console.log("ERROR: x at a.js:1"); process.exit(3);\n');
+    const wrapped = run(['--stats-only', '--', process.execPath, script]);
+    assert.equal(wrapped.status, 3);
+    assert.match(wrapped.stdout, /^\[slim-ctx:[^\]]*exit 3\]/);
+    assert.equal(wrapped.stdout.trim().split('\n').length, 1);
+
+    const expanded = run(['expand', '--query', 'ERROR: x']);
+    assert.equal(expanded.status, 0, expanded.stderr);
+    assert.match(expanded.stdout, /ERROR: x at a\.js:1/);
+
+    const json = JSON.parse(run(['--stats-only', '--json'], sample).stdout);
+    assert.ok(json.stats && json.format);
+    assert.equal('output' in json, false);
+
+    for (const args of [['--stats-only', '--no-stats'], ['--no-stats', '--stats-only']]) {
+      const rejected = run(args, sample);
+      assert.equal(rejected.status, 1);
+      assert.match(rejected.stderr, /--stats-only cannot be combined with --no-stats/);
+      assert.equal(rejected.stdout, '');
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

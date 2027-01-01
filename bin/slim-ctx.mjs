@@ -70,6 +70,9 @@ function parseArgs(argv) {
       i += 1;
     } else if (arg === '--no-stats') {
       opts.stats = false;
+      opts.noStats = true;
+    } else if (arg === '--stats-only') {
+      opts.statsOnly = true;
     } else if (arg === '--json') {
       opts.json = true;
     } else if (arg === '--csv') {
@@ -114,6 +117,7 @@ function parseArgs(argv) {
       opts.command.push(arg);
     }
   }
+  if (opts.statsOnly && opts.noStats) throw new Error('--stats-only cannot be combined with --no-stats');
   return opts;
 }
 
@@ -155,6 +159,7 @@ Options:
   --tail-lines <n>     With --file: number of trailing lines to read (default: 4000)
   --context <n>        Unchanged lines kept around git diff hunks (default: 2)
   --no-stats           Omit the token-savings header line
+  --stats-only         Print only the token-savings line (with --json: stats without the output)
   --json               Output structured JSON { format, output, stats }
   --raw                Disable compression (pass output straight through)
   --quiet-on-pass      Keep only the concise summary when a clean command passes
@@ -320,7 +325,10 @@ async function main() {
   recordRun(result);
 
   if (opts.json) {
-    console.log(JSON.stringify({ ...result, exitCode }, null, 2));
+    const { output, ...withoutOutput } = result;
+    console.log(JSON.stringify({ ...(opts.statsOnly ? withoutOutput : result), exitCode }, null, 2));
+  } else if (opts.statsOnly) {
+    console.log(formatStatsLine(result, exitCode));
   } else {
     if (opts.stats) {
       console.log(formatStatsLine(result, exitCode));
