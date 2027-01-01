@@ -1,21 +1,49 @@
 import { spawn } from 'node:child_process';
 
+/** Quote one argument so cmd.exe keeps spaces and special characters intact. */
+function quoteWindowsArg(arg) {
+  if (arg === '') return '""';
+  if (!/[\s"&|<>^()%!]/.test(arg)) return arg;
+  return `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+}
+
 /**
- * Executes a shell command capturing combined stdout + stderr while preserving
+ * Decide how to hand commandArgs to spawn.
+ * A single argument is a shell command string (for example the MCP run_slim
+ * tool passes "npm test"). Several arguments are an argv list from the CLI:
+ * on POSIX they go straight to the executable so quotes and spaces survive,
+ * on Windows they are quoted for cmd.exe.
+ */
+function buildSpawn(commandArgs) {
+  if (commandArgs.length === 1) {
+    return { file: commandArgs[0], args: [], shell: true };
+  }
+  if (process.platform === 'win32') {
+    return {
+      file: commandArgs.map(quoteWindowsArg).join(' '),
+      args: [],
+      shell: true,
+    };
+  }
+  return { file: commandArgs[0], args: commandArgs.slice(1), shell: false };
+}
+
+/**
+ * Executes a command capturing combined stdout + stderr while preserving
  * the exact exit code and enforcing an optional timeout.
  */
 export function runCommand(commandArgs, options = {}) {
   const timeoutMs = options.timeoutMs ?? 120_000;
   const cwd = options.cwd ?? process.cwd();
-  const commandString = commandArgs.join(' ');
+  const plan = buildSpawn(commandArgs);
 
   return new Promise((resolve) => {
     const chunks = [];
     let timedOut = false;
 
-    const child = spawn(commandString, {
+    const child = spawn(plan.file, plan.args, {
       cwd,
-      shell: true,
+      shell: plan.shell,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, NO_COLOR: '1' },
     });

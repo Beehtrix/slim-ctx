@@ -464,8 +464,8 @@ test('CLI --quiet-on-pass emits the summary and preserves nonzero output', () =>
     assert.match(pass, /All tests passed/);
     assert.doesNotMatch(pass, /running checks/);
 
-    const script = JSON.stringify("console.error('error: broken'); process.exit(1)");
-    const failed = spawnSync(process.execPath, [BIN, '--quiet-on-pass', '--', JSON.stringify(process.execPath), '-e', script], {
+    const script = "console.error('error: broken'); process.exit(1)";
+    const failed = spawnSync(process.execPath, [BIN, '--quiet-on-pass', '--', process.execPath, '-e', script], {
       encoding: 'utf8',
       env,
     });
@@ -1258,7 +1258,7 @@ test('CLI --stats-only prints just the stats line, keeps the exit code and saves
 
     const script = join(dir, 'fail.mjs');
     writeFileSync(script, 'console.log("ERROR: x at a.js:1"); process.exit(3);\n');
-    const wrapped = run(['--stats-only', '--', JSON.stringify(process.execPath), script]);
+    const wrapped = run(['--stats-only', '--', process.execPath, script]);
     assert.equal(wrapped.status, 3);
     assert.match(wrapped.stdout, /^\[slim-ctx:[^\]]*exit 3\]/);
     assert.equal(wrapped.stdout.trim().split('\n').length, 1);
