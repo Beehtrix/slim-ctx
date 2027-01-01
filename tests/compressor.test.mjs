@@ -752,3 +752,18 @@ test('GitHub Actions benchmark fixture reduces timestamp overhead while keeping 
   assert.match(result.output, /    at run \(src\/check\.js:42:7\)/);
   assert.match(result.output, /Job completed: failure/);
 });
+
+test('playground format selector lists auto plus every format the compressor accepts', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+  const select = html.match(/<select id="fmtSelect"[^>]*>([\s\S]*?)<\/select>/);
+  assert.ok(select, 'fmtSelect missing');
+  const values = [...select[1].matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(values[0], 'auto');
+  assert.ok(html.includes('id="maxTokensInput"'));
+  for (const value of values.filter((v) => v !== 'auto')) {
+    assert.equal(compressOutput('sample line', { format: value }).format, value);
+  }
+  const { format } = compressOutput('sample line', { format: 'auto' });
+  assert.equal(format, 'generic');
+});
