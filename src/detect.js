@@ -1,7 +1,13 @@
+// Share the transfer and completed-task markers with the build compressor.
+export const JVM_BUILD_PROGRESS_RE =
+  /^[ \t]*(?:\[INFO\][ \t]+Download(?:ing|ed)\b|> Task :\S+[ \t]+(?:UP-TO-DATE|NO-SOURCE)[ \t]*$)/m;
+
 /**
  * Auto-detects noisy command output format so the compressor can preserve
  * exact diagnostics while folding runner-specific boilerplate.
  */
+
+export const GH_ACTIONS_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z[ \t]/;
 
 export function detectFormat(text) {
   const sample = text.slice(0, 12_000);
@@ -29,6 +35,29 @@ export function detectFormat(text) {
     (sample.match(/^\s*-\s+(?:generic|document|main|navigation|button|link|heading|textbox|region|list|listitem|group|img|paragraph)\b.*\[ref=[^\]]+\]/gm) || []).length >= 3
   ) {
     return 'snapshot';
+  }
+
+  // Check before search: a batch of Biome diagnostics also looks like grep.
+  if (isFormatterCheck(sample)) return 'lint';
+
+  // BuildKit plain progress and the legacy builder have recognizable step headers.
+  // Require corroborating build markers so ordinary Docker app logs stay generic.
+  if (
+    (/^#\d+ \[(?:internal|auth|\d+\/\d+|[^\]\n]+ \d+\/\d+)\] .+/m.test(sample) &&
+      /^#\d+ (?:DONE\b|CACHED\b|ERROR:)/m.test(sample)) ||
+    (/^Step 1\/\d+\s*:\s*FROM\s+/m.test(sample) &&
+      /^(?:Sending build context to Docker daemon|\s+---> |Successfully (?:built|tagged))/m.test(sample))
+  ) {
+    return 'docker-build';
+  }
+
+  // The runner prefixes exported logs with UTC timestamps and workflow markers.
+  // A timestamp alone would also match ordinary application logs.
+  const actionMarker = /^##\[(?:group|endgroup|error|warning|notice|debug)\]/i;
+  if (sample.split('\n').some((line) =>
+    GH_ACTIONS_TIMESTAMP_RE.test(line) && actionMarker.test(line.replace(GH_ACTIONS_TIMESTAMP_RE, ''))) ||
+    (/^##\[group\]/m.test(sample) && /^##\[endgroup\]/m.test(sample))) {
+    return 'gh-actions';
   }
 
   // Broad grep / rg / findstr output with repeated `path:line:text` lines (skip ISO timestamps!)
@@ -104,6 +133,7 @@ export function detectFormat(text) {
   }
 
   if (
+    JVM_BUILD_PROGRESS_RE.test(sample) ||
     /^\s*(?:Downloading|Compiling|Installing|Installed|Updating|Packing|Unpacking|Collecting|Using cached|Progress: resolved|npm http (?:fetch|cache)|added \d+ packages?|Successfully installed)\s+/m.test(sample) ||
     /^\s*error\[E\d+\]:/m.test(sample)
   ) {
@@ -127,4 +157,14 @@ export function detectFormat(text) {
   }
 
   return 'generic';
+}
+
+export function isFormatterCheck(sample) {
+  return (
+    /^Checking formatting\.\.\.$/m.test(sample) ||
+    /^All matched files use Prettier code style!/m.test(sample) ||
+    /^\[warn\] Code style issues found in /m.test(sample) ||
+    /^Checked \d+ files? in .+\. (?:No fixes applied|Fixed \d+)/m.test(sample) ||
+    /^.+:\d+:\d+ (?:lint|assist|suppressions)\//m.test(sample)
+  );
 }

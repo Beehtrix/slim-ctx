@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanTerminalText, compressOutput } from '../src/compressor.js';
+import { cleanTerminalText, compressOutput, estimateTokens } from '../src/compressor.js';
 import { handleRpcMessage } from '../src/mcp.js';
 import { buildFixtures } from '../scripts/benchmark.mjs';
 
@@ -210,6 +210,60 @@ test('compresses tsc, eslint, and ruff lint output while keeping every diagnosti
   assert.match(ruffRes.output, /Found 2 errors\./);
 });
 
+test('Gradle drops only completed task noise and keeps failing test output', () => {
+  const keep = [
+    '> Task :app:compileKotlin',
+    'w: src/Main.kt:11:8: unused variable',
+    '> Task :app:test FAILED',
+    'CacheTest > expires FAILED',
+    '    java.lang.AssertionError at CacheTest.java:42',
+    'FAILURE: Build failed with an exception.',
+    '* What went wrong:',
+    "Execution failed for task ':app:test'.",
+    'BUILD FAILED in 2s',
+    '3 actionable tasks: 1 executed, 2 up-to-date',
+  ];
+  const raw = [
+    '> Task :app:classes UP-TO-DATE',
+    '> Task :app:processResources NO-SOURCE',
+    ...keep,
+  ].join('\n');
+  const result = compressOutput(raw);
+  assert.equal(result.format, 'build');
+  assert.equal(result.output.split('\n').length, keep.length + 1);
+  assert.deepEqual(result.output.split('\n').slice(1), keep);
+  assert.match(result.output, /^\.\.\. \(2 .*omitted\)/);
+});
+
+test('Maven folds transfers but keeps warnings, compiler errors and the build summary', () => {
+  const keep = [
+    '[INFO] Downloaded with a warning: checksum mismatch',
+    '[WARNING] src/App.java:[2,3] deprecated method',
+    '[ERROR] src/App.java:[4,9] cannot find symbol',
+    '    at org.example.App.main(App.java:4)',
+    '[INFO] BUILD FAILURE',
+    '[INFO] Total time: 0.3 s',
+  ];
+  const raw = [
+    '[INFO] Downloading from central: https://example.org/lib.jar',
+    '[INFO] Downloaded from central: https://example.org/lib.jar (12 kB at 50 kB/s)',
+    ...keep,
+  ].join('\n');
+  const result = compressOutput(raw);
+  assert.equal(result.format, 'build');
+  assert.match(result.output, /^\.\.\. \(2 .*omitted\)/);
+  assert.deepEqual(result.output.split('\n').slice(1), keep);
+});
+
+test('build keeps successful summaries and task lines with a diagnostic suffix', () => {
+  const raw = [
+    '> Task :app:test UP-TO-DATE warning: check config',
+    'BUILD SUCCESSFUL in 1s',
+    '[INFO] BUILD SUCCESS',
+  ].join('\n');
+  assert.equal(compressOutput(raw, { format: 'build' }).output, raw);
+});
+
 test('compresses Unity Editor.log and dotnet build output while preserving CS errors and filename lines', () => {
   const unity = [
     'Mono path[0] = "C:/Unity/Editor/Data/Managed"',
@@ -299,6 +353,66 @@ test('compresses Playwright accessibility snapshots while preserving interactive
   assert.match(res.output, /button "Submit order" \[ref=e52\]/);
   assert.match(res.output, /empty wrapper nodes omitted/);
   assert.doesNotMatch(res.output, /utm_campaign/);
+});
+
+test('token budget trims a wide line without changing uncapped output', () => {
+  const raw = 'progress '.repeat(500) + 'done';
+  const full = compressOutput(raw);
+  assert.equal(full.output, raw);
+  assert.deepEqual(compressOutput(raw, { maxTokens: full.stats.slimTokens }), full);
+  const small = compressOutput(raw, { maxTokens: 20 });
+  assert.match(small.output, /^progress .*\.\.\.$/);
+  assert.equal(small.stats.slimTokens, estimateTokens(small.output));
+  assert.ok(small.stats.slimTokens <= 20);
+  assert.equal(compressOutput(raw, { maxTokens: 1 }).stats.slimTokens, 1);
+  assert.equal(compressOutput('😀😀😀', { maxTokens: 1 }).output, '...');
+  assert.throws(() => compressOutput(raw, { maxTokens: 0 }), /positive integer/);
+});
+
+test('token budget reserves diagnostics and totals even in the middle of long output', () => {
+  const diagnostics = ['WARN: check input', 'TypeError: bad value', '    at read (src/io.js:4:7)', 'Tests: 1 failed'];
+  const noise = Array.from({ length: 30 }, (_, i) => 'reading file ' + i);
+  const raw = [...noise, ...diagnostics, ...noise].join('\n');
+  const options = { format: 'generic', maxLines: 10 };
+  const res = compressOutput(raw, { ...options, maxTokens: 28 });
+  assert.ok(res.stats.slimTokens <= 28);
+  assert.ok(res.output.includes(diagnostics.join('\n')));
+  assert.equal(res.stats.slimLines, res.output.split('\n').length);
+  const tight = compressOutput(raw, { ...options, maxTokens: 2 });
+  assert.equal(tight.output, diagnostics.join('\n'));
+});
+
+test('token budget keeps lint paths and pytest totals ahead of progress markers', () => {
+  const fixtures = buildFixtures();
+  const tiny = (name) => compressOutput(fixtures.find((f) => f.name.startsWith(name)).raw, { maxTokens: 1 }).output;
+  assert.match(tiny('eslint'), /src\/api\/client\.ts\n\s*42:13\s+error/);
+  const pytest = tiny('pytest');
+  assert.match(pytest, /1 failed, 120 passed/);
+  assert.doesNotMatch(pytest, /passed test lines omitted/);
+});
+
+test('CLI --max-tokens reports bounded stats and rejects invalid values', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-budget-'));
+  try {
+    const options = {
+      input: 'one wide line ' + 'x'.repeat(500) + '\nERROR: broken',
+      encoding: 'utf8',
+      env: { ...process.env, SLIM_CTX_STATS_PATH: join(dir, 'stats.json') },
+    };
+    const json = JSON.parse(execFileSync(process.execPath, [BIN, '--json', '--max-tokens', '12'], options));
+    assert.ok(json.stats.slimTokens <= 12);
+    assert.match(json.output, /ERROR: broken/);
+    const header = execFileSync(process.execPath, [BIN, '--max-tokens', '12'], options);
+    assert.match(header, /^\[slim-ctx:/);
+    for (const args of [[], ['0'], ['-1'], ['2.5'], ['abc']]) {
+      const invalid = spawnSync(process.execPath, [BIN, '--max-tokens', ...args], options);
+      assert.equal(invalid.status, 1);
+      assert.match(invalid.stderr, /--max-tokens.*positive integer/);
+      assert.equal(invalid.stdout, '');
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('CLI preserves piped compression and JSON output', () => {
@@ -423,4 +537,218 @@ test('package installs fold progress without losing summaries or dependency warn
     assert.ok(!result.output.includes(progress));
     for (const line of keep) assert.ok(result.output.includes(line), line);
   }
+});
+
+test('Prettier check retains warning paths and the final summary', () => {
+  const result = compressOutput([
+    'Checking formatting...',
+    'src/ok.js 21ms (unchanged)',
+    '[warn] src/needs space.js',
+    '[warn] Code style issues found in the above file. Run Prettier with --write to fix.',
+  ].join('\n'));
+  assert.equal(result.format, 'lint');
+  assert.doesNotMatch(result.output, /src\/ok|Checking formatting/);
+  assert.match(result.output, /\[warn\] src\/needs space\.js/);
+  assert.match(result.output, /Code style issues found/);
+  const clean = compressOutput('Checking formatting...\nAll matched files use Prettier code style!');
+  assert.match(clean.output, /All matched files use Prettier code style!/);
+});
+
+test('Biome preserves file positions, code frames and summaries', () => {
+  const diagnostics = [
+    'src/a.ts:12:8 lint/suspicious/noDoubleEquals  FIXABLE',
+    '  × Use === instead of ==.',
+    '  > 12 │ if (a == b) {',
+    'Checked 12 files in 14ms. No fixes applied.',
+    'Found 1 error.',
+  ];
+  const result = compressOutput(['src/ok.ts 4ms (unchanged)', ...diagnostics].join('\n'));
+  assert.equal(result.format, 'lint');
+  assert.doesNotMatch(result.output, /src\/ok/);
+  for (const line of diagnostics) assert.ok(result.output.includes(line));
+});
+
+test('detects and compresses completed Docker BuildKit transfers without losing summaries', () => {
+  const raw = [
+    '#1 [internal] load build definition from Dockerfile',
+    '#1 transferring dockerfile: 592B done',
+    '#1 DONE 0.0s',
+    '#2 [1/2] FROM docker.io/library/node:22',
+    '#2 sha256:abcdef0123 1.05MB / 9.83MB 0.1s',
+    '#2 sha256:abcdef0123 9.83MB / 9.83MB 0.5s',
+    '#2 extracting sha256:abcdef0123 0.4s',
+    '#2 DONE 1.2s',
+    '#3 [2/2] RUN npm ci',
+    '#3 0.2 npm WARN deprecated package@example',
+    '#3 DONE 0.4s',
+    '#4 exporting to image',
+    '#4 writing image sha256:abcdef0123 done',
+    '#4 naming to docker.io/library/demo:latest done',
+    '#4 DONE 0.1s',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'docker-build');
+  assert.match(output, /Docker build progress lines omitted/);
+  assert.doesNotMatch(output, /1\.05MB \/ 9\.83MB/);
+  assert.match(output, /npm WARN deprecated/);
+  assert.match(output, /writing image sha256:abcdef0123 done/);
+  assert.match(output, /naming to docker\.io\/library\/demo:latest done/);
+  assert.match(output, /#4 DONE 0\.1s/);
+});
+
+test('keeps incomplete and failed Docker build steps and stderr, with interleaved progress', () => {
+  const raw = [
+    '#3 [internal] load build context',
+    '#4 [2/3] RUN npm test',
+    '#3 transferring context: 32kB done',
+    '#4 0.1 reading stdout from a test',
+    '#4 0.2 src/a.js:42: warning: unexpected token',
+    '#3 DONE 0.0s',
+    '#5 [3/3] COPY . /app',
+    '#4 0.4 Error: test failed',
+    '#4 ERROR: process "/bin/sh -c npm test" did not complete successfully: exit code: 1',
+    '#5 sha256:1234abcd 2MB / 3MB 0.3s',
+    'ERROR: failed to solve: process "/bin/sh -c npm test" did not complete successfully: exit code: 1',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'docker-build');
+  assert.doesNotMatch(output, /#3 transferring context/);
+  assert.match(output, /#4 \[2\/3\] RUN npm test/);
+  assert.match(output, /#4 0\.1 reading stdout/);
+  assert.match(output, /src\/a\.js:42: warning/);
+  assert.match(output, /#4 ERROR: process/);
+  assert.match(output, /#5 sha256:1234abcd 2MB \/ 3MB/);
+  assert.match(output, /ERROR: failed to solve/);
+});
+
+test('compresses legacy Docker pull progress while retaining commands and final tags', () => {
+  const raw = [
+    'Sending build context to Docker daemon  3.4MB',
+    'Step 1/2 : FROM alpine:3',
+    '3af632a3e2f1: Pulling fs layer',
+    '3af632a3e2f1: Downloading [====> ] 1.2MB/3.4MB',
+    '3af632a3e2f1: Download complete',
+    '3af632a3e2f1: Pull complete',
+    'Digest: sha256:abc123',
+    'Step 2/2 : RUN echo warning',
+    ' ---> Running in bbcdef910001',
+    'warning: plain stdout',
+    'Successfully built 1234abcd',
+    'Successfully tagged demo:latest',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'docker-build');
+  assert.doesNotMatch(output, /3af632a3e2f1: Downloading/);
+  assert.match(output, /Step 2\/2 : RUN echo warning/);
+  assert.match(output, /warning: plain stdout/);
+  assert.match(output, /Digest: sha256:abc123/);
+  assert.match(output, /Successfully tagged demo:latest/);
+});
+
+test('Docker application logs are still generic or NDJSON, not build logs', () => {
+  const generic = '#1 request received\n#1 DONE processing request\n#2 loading cache';
+  assert.equal(compressOutput(generic).format, 'generic');
+  const json = Array.from({ length: 8 }, () => JSON.stringify({ level: 'info', message: '#1 DONE' })).join('\n');
+  assert.equal(compressOutput(json).format, 'json-lines');
+});
+
+test('recognizes BuildKit failures when the only step has no DONE marker', () => {
+  const raw = '#1 [1/1] RUN npm test\n#1 0.2 ordinary output\n#1 ERROR: command failed';
+  const result = compressOutput(raw);
+  assert.equal(result.format, 'docker-build');
+  assert.equal(result.output, raw);
+});
+
+test('GitHub Actions strips transport timestamps and folds known runner metadata only', () => {
+  const lines = [
+    '##[group]Runner Image Provisioner',
+    'Hosted Compute Agent',
+    'Version: 20261215.1',
+    'Commit: abcdef123456',
+    'Build Date: 2026-12-15T12:00:00Z',
+    '##[endgroup]',
+    '##[group]Run npm test',
+    'npm test',
+    'src/check.js:42:7: unexpected value',
+    '##[warning]Retrying dependency',
+    'Error: expected true',
+    '    at run (src/check.js:42:7)',
+    '##[error]Process completed with exit code 1.',
+    '##[error]Process completed with exit code 1.',
+    '##[error]Process completed with exit code 1.',
+    '##[endgroup]',
+    'Job completed: failure',
+  ];
+  const raw = lines.map((line, i) => `2026-12-29T06:24:13.${String(i).padStart(9, '0')}Z ${line}`).join('\n');
+  const result = compressOutput(raw);
+  assert.equal(result.format, 'gh-actions');
+  assert.doesNotMatch(result.output, /^2026-12-29T06:24:13\./m);
+  assert.match(result.output, /Runner Image Provisioner: Hosted Compute Agent; Version: 20261215\.1/);
+  assert.match(result.output, /Commit: abcdef123456/);
+  for (const line of lines.slice(6)) {
+    assert.ok(result.output.includes(line), line);
+  }
+  assert.equal(result.output.split('\n').filter((line) => line === lines[12]).length, 3);
+});
+
+test('GitHub Actions keeps diagnostics, malformed/nested groups and generic timestamp logs safe', () => {
+  const lines = [
+    '##[group]Runner Image',
+    'Image: ubuntu-24.04',
+    '##[warning]unexpected setup state',
+    '##[endgroup]',
+    '##[group]Runner Image',
+    '##[group]inner',
+    'unknown output with diagnostics at x.js:1:2',
+    '##[endgroup]',
+    '##[endgroup]',
+    '##[group]Runner Image Provisioner',
+    'Version: 1.2.3',
+  ];
+  const raw = lines.map((line) => '2026-12-29T06:24:13.1234567Z ' + line).join('\n');
+  const result = compressOutput(raw);
+  assert.equal(result.format, 'gh-actions');
+  assert.equal(result.output, lines.join('\n'));
+  assert.notEqual(compressOutput('2026-12-29T06:24:13.1234567Z application error').format, 'gh-actions');
+  assert.equal(compressOutput('2026-12-29T06:24:13.123Z ##[error]failed', {format: 'gh-actions'}).output, '##[error]failed');
+});
+
+test('GitHub Actions is available through both CLI and MCP format override', async () => {
+  const raw = '2026-12-29T06:24:13.1234567Z ##[error]step failed';
+  const env = { ...process.env, SLIM_CTX_NO_SAVE: '1', SLIM_CTX_DATA_DIR: mkdtempSync(join(tmpdir(), 'slim-gh-')) };
+  try {
+    const result = JSON.parse(execFileSync(process.execPath, [BIN, '--format', 'gh-actions', '--json'], {input: raw, env, encoding: 'utf8'}));
+    assert.equal(result.format, 'gh-actions');
+    assert.equal(result.output, '##[error]step failed');
+    const list = await handleRpcMessage({jsonrpc: '2.0', id: 93, method: 'tools/list'});
+    const tool = list.result.tools.find((t) => t.name === 'compress_text');
+    assert.ok(tool.inputSchema.properties.format.enum.includes('gh-actions'));
+    const prevStats = process.env.SLIM_CTX_STATS_PATH;
+    process.env.SLIM_CTX_STATS_PATH = join(env.SLIM_CTX_DATA_DIR, 'stats.json');
+    try {
+      const call = await handleRpcMessage({
+        jsonrpc: '2.0', id: 94, method: 'tools/call',
+        params: {name: 'compress_text', arguments: {text: raw, format: 'gh-actions'}},
+      });
+      assert.match(call.result.content[0].text, /##\[error\]step failed/);
+      assert.doesNotMatch(call.result.content[0].text, /2026-12-29T06:24/);
+    } finally {
+      if (prevStats === undefined) delete process.env.SLIM_CTX_STATS_PATH;
+      else process.env.SLIM_CTX_STATS_PATH = prevStats;
+    }
+  } finally {
+    rmSync(env.SLIM_CTX_DATA_DIR, {recursive: true, force: true});
+  }
+});
+
+
+test('GitHub Actions benchmark fixture reduces timestamp overhead while keeping the failed step', () => {
+  const fixture = buildFixtures().find((item) => item.name.startsWith('GitHub Actions'));
+  const result = compressOutput(fixture.raw);
+  assert.equal(result.format, 'gh-actions');
+  assert.ok(result.stats.savedPct > 30);
+  assert.match(result.output, /Runner Image: Image: ubuntu-24\.04/);
+  assert.match(result.output, /##\[error\]Process completed with exit code 1\./);
+  assert.match(result.output, /    at run \(src\/check\.js:42:7\)/);
+  assert.match(result.output, /Job completed: failure/);
 });
