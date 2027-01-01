@@ -4,7 +4,7 @@
  * every error, warning, stack trace header, file path, line number, and summary.
  */
 
-import { detectFormat, isFormatterCheck, JVM_BUILD_PROGRESS_RE, GH_ACTIONS_TIMESTAMP_RE } from './detect.js';
+import { detectFormat, isFormatterCheck, JVM_BUILD_PROGRESS_RE, GH_ACTIONS_TIMESTAMP_RE, TERRAFORM_REFRESH_RE } from './detect.js';
 
 const ANSI_RE = /\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\)|[@-Z\\-_])/g;
 
@@ -140,6 +140,79 @@ function compressBazel(lines) {
     }
     flush();
     out.push(line);
+  }
+  flush();
+  return out;
+}
+
+function compressTerraform(lines) {
+  // Only fold recognizable pre-plan refresh/read status and plain scalar
+  // unchanged attributes in in-place resource updates. Keep nested and
+  // multiline values, action lines, resource identity and diagnostics intact.
+  const update = /^  ~ resource "[^"]+" "[^"]+" \{$/;
+  const scalar = /^ {8}([\w-]+)\s*=\s*(?:"[^"\\/:]*"|true|false|null|-?\d+(?:\.\d+)?)\s*$/;
+  const important = (line) => ERROR_LINE_RE.test(line) ||
+    /\b(?:warn(?:ing)?|sensitiv\w*|secret\w*|token\w*|password\w*)\b/i.test(line);
+  const identity = /(?:^|_)(?:id|name|arn|path|key|address|type)(?:_|$)/i;
+
+  const out = [];
+  let prePlan = true;
+  let inUpdate = false;
+  let heredocEnd = null;
+  let framedDiagnostic = false;
+  let plainDiagnostic = false;
+  let pending = [];
+  let pendingKind = '';
+  const flush = () => {
+    if (pending.length) {
+      const marker = `... (${pending.length} Terraform ${pendingKind} lines omitted)`;
+      if (marker.length < pending.join('\n').length) out.push(marker);
+      else out.push(...pending);
+      pending = [];
+      pendingKind = '';
+    }
+  };
+  const fold = (line, kind) => {
+    if (pendingKind !== kind) flush();
+    pendingKind = kind;
+    pending.push(line);
+  };
+
+  for (const line of lines) {
+    if (heredocEnd !== null) {
+      flush();
+      out.push(line);
+      if (line.trim().replace(/^[+~-]\s+/, '') === heredocEnd) heredocEnd = null;
+      continue;
+    }
+    if (/^\s*╷/.test(line)) framedDiagnostic = true;
+    if (/^\s*(?:Error|Warning):/.test(line)) plainDiagnostic = true;
+    if (framedDiagnostic || plainDiagnostic || /^\s*│/.test(line)) {
+      flush();
+      out.push(line);
+      if (/^\s*╵/.test(line)) framedDiagnostic = false;
+      continue;
+    }
+    if (/^(?:Terraform|OpenTofu) (?:used|will perform|planned|has compared|encountered)\b/.test(line) ||
+        /^\s*#\s|^\s*[+~-]+\/?[+~-]*\s+(?:resource|data)\b|^Plan:/.test(line)) prePlan = false;
+    if (update.test(line)) {
+      inUpdate = true;
+    } else if (/^ {4}\}\s*$/.test(line) || /^\s*#\s+\S+\s+(?:will be|must be)/.test(line)) {
+      inUpdate = false;
+    }
+    // A heredoc can contain text that looks like an unchanged attribute.
+    // Do not interpret any body line until its end marker.
+    const opener = /<<-?\s*([A-Za-z_][\w-]*)\s*$/.exec(line);
+    if (opener) heredocEnd = opener[1];
+    const attr = inUpdate && heredocEnd === null && scalar.exec(line);
+    if (prePlan && TERRAFORM_REFRESH_RE.test(line) && !important(line)) {
+      fold(line, 'refresh/read');
+    } else if (attr && !identity.test(attr[1]) && !important(line)) {
+      fold(line, 'unchanged attribute');
+    } else {
+      flush();
+      out.push(line);
+    }
   }
   flush();
   return out;
@@ -1380,6 +1453,9 @@ export function compressOutput(rawText, options = {}) {
     case 'docker-build':
       resultLines = compressDockerBuild(rawLines);
       break;
+    case 'terraform':
+      resultLines = compressTerraform(rawLines);
+      break;
     case 'bazel':
       resultLines = compressBazel(rawLines);
       break;
@@ -1397,22 +1473,23 @@ export function compressOutput(rawText, options = {}) {
       break;
   }
 
-  // Repeated GitHub workflow annotations are separate diagnostics.
-  if (format !== 'gh-actions') resultLines = collapseConsecutiveDuplicates(resultLines);
+  // Repeat diagnostic and action lines verbatim in GitHub and Terraform output.
+  if (format !== 'gh-actions' && format !== 'terraform') resultLines = collapseConsecutiveDuplicates(resultLines);
 
   // Strip consecutive blank lines
   const finalLines = [];
   let lastBlank = false;
   for (const line of resultLines) {
     const isBlank = line.trim().length === 0;
-    if (isBlank && lastBlank) continue;
+    if (isBlank && lastBlank && format !== 'terraform') continue;
     finalLines.push(line);
     lastBlank = isBlank;
   }
 
-  const budgetedLines = maxTokens === undefined ? finalLines : applyTokenBudget(finalLines, maxTokens);
+  // Terraform reductions must never hide planned destructive actions or diagnostic context.
+  const budgetedLines = maxTokens === undefined || format === 'terraform' ? finalLines : applyTokenBudget(finalLines, maxTokens);
   let output = budgetedLines.join('\n').trim();
-  if (options.quietOnPass && options.exitCode === 0 && output) {
+  if (options.quietOnPass && options.exitCode === 0 && output && format !== 'terraform') {
     const nonEmpty = budgetedLines.filter((line) => line.trim().length > 0);
     const summary = nonEmpty.at(-1);
     const hasDiagnostic = nonEmpty

@@ -1342,3 +1342,139 @@ test('CLI --keep-pattern is repeatable and rejects an invalid regex before runni
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+const terraformPlanFixture = (tool = 'Terraform') => [
+  'aws_s3_bucket.old: Refreshing state... [id=old-bucket]',
+  'data.aws_caller_identity.current: Reading...',
+  'data.aws_caller_identity.current: Read complete after 0s [id=123456789012]',
+  '',
+  tool + ' used the selected providers to generate the following execution plan.',
+  'Resource actions are indicated with the following symbols:',
+  '  + create',
+  '  ~ update in-place',
+  '  - destroy',
+  '-/+ destroy and then create replacement',
+  '',
+  '  # aws_s3_bucket.new will be created',
+  '  + resource "aws_s3_bucket" "new" {',
+  '      + bucket = "new-bucket"',
+  '    }',
+  '  # aws_instance.app will be updated in-place',
+  '  ~ resource "aws_instance" "app" {',
+  '        id = "i-example"',
+  '        monitoring = false',
+  '        hibernation = false',
+  '        ebs_optimized = true',
+  '      ~ instance_type = "t3.micro" -> "t3.small"',
+  '      ~ tags = {',
+  '          + "owner" = "dev"',
+  '        }',
+  '        # (12 unchanged attributes hidden)',
+  '    }',
+  '  # aws_instance.worker must be replaced',
+  '-/+ resource "aws_instance" "worker" {',
+  '      ~ ami = "ami-old" -> "ami-new" # forces replacement',
+  '    }',
+  '  # aws_security_group.old will be destroyed',
+  '  - resource "aws_security_group" "old" {',
+  '      - description = "legacy" -> null',
+  '    }',
+  '  # data.aws_ami.latest will be read during apply',
+  ' <= data "aws_ami" "latest" {',
+  '      + id = (known after apply)',
+  '    }',
+  '',
+  'Plan: 2 to add, 1 to change, 2 to destroy.',
+  '╷',
+  '│ Warning: Deprecated parameter',
+  '│   on main.tf line 42, in resource "aws_instance" "app":',
+  '│   42: instance_type = "t3.small"',
+  '│',
+  '│ Changing this option requires an instance restart.',
+  '╵',
+].join('\n');
+
+test('Terraform and OpenTofu plans fold only identifiable noise and retain actions', () => {
+  for (const tool of ['Terraform', 'OpenTofu']) {
+    const { format, output } = compressOutput(terraformPlanFixture(tool));
+    assert.equal(format, 'terraform');
+    assert.match(output, /Terraform refresh\/read lines omitted/);
+    assert.match(output, /Terraform unchanged attribute lines omitted/);
+    assert.doesNotMatch(output, /Refreshing state|hibernation = false/);
+    for (const line of [
+      '  # aws_s3_bucket.new will be created',
+      '  # aws_instance.app will be updated in-place',
+      '      ~ instance_type = "t3.micro" -> "t3.small"',
+      '          + "owner" = "dev"',
+      '-/+ resource "aws_instance" "worker" {',
+      '      ~ ami = "ami-old" -> "ami-new" # forces replacement',
+      '  - resource "aws_security_group" "old" {',
+      '      - description = "legacy" -> null',
+      ' <= data "aws_ami" "latest" {',
+      '      + id = (known after apply)',
+      '        # (12 unchanged attributes hidden)',
+      'Plan: 2 to add, 1 to change, 2 to destroy.',
+      '│ Warning: Deprecated parameter',
+      '│   on main.tf line 42, in resource "aws_instance" "app":',
+      '│ Changing this option requires an instance restart.',
+    ]) assert.ok(output.includes(line), line);
+  }
+});
+
+test('Terraform preserves errors, warning details, heredocs, sensitive notices and path context', () => {
+  const raw = [
+    terraformPlanFixture(),
+    '  # local_file.example will be updated in-place',
+    '  ~ resource "local_file" "example" {',
+    '        filename = "./build/script.sh"',
+    '        content = <<-EOT',
+    '        unrelated = "must not trim multiline value"',
+    '    }',
+    '  ~ resource "not_a_real_resource" "fake" {',
+    '        unrelated = "must not trim multiline value"',
+    '        EOT',
+    '        secret_key = (sensitive value)',
+    '      ~ content = (sensitive value)',
+    '    }',
+    'Error: reading failed',
+    'aws_s3_bucket.x: Refreshing state... [id=appears-in-diagnostic]',
+    '  on main.tf line 55:',
+    '  this explanatory text must not be trimmed',
+  ].join('\n');
+  const { output } = compressOutput(raw, {format:'terraform', maxTokens:10, quietOnPass:true, exitCode:0});
+  for (const line of raw.split('\n').slice(-15)) assert.ok(output.includes(line), line);
+  assert.equal(output.split('unrelated = "must not trim multiline value"').length - 1, 2);
+  assert.match(output, /Plan: 2 to add, 1 to change, 2 to destroy\./);
+});
+
+test('Terraform detection handles unchanged plans but not generic progress output', () => {
+  assert.equal(compressOutput('No changes. Your infrastructure matches the configuration.\n\nTerraform has compared your real infrastructure against your configuration').format, 'terraform');
+  assert.equal(compressOutput('aws_s3_bucket.demo: Refreshing state... [id=demo]\nPlan: 0 to add, 0 to change, 0 to destroy.').format, 'terraform');
+  assert.notEqual(compressOutput('Refreshing state...\nPlan: prepare and ship').format, 'terraform');
+  const long = Array.from({length:300},(_,i)=>`module.cluster.aws_instance.node[${i}]: Refreshing state... [id=i-${i}]`).join('\n');
+  assert.equal(compressOutput(long + '\n' + terraformPlanFixture()).format,'terraform');
+});
+
+test('Terraform format is available through CLI and MCP schema', async () => {
+  const env = {...process.env, SLIM_CTX_NO_SAVE:'1', SLIM_CTX_DATA_DIR:mkdtempSync(join(tmpdir(), 'slim-terraform-'))};
+  try {
+    const raw = terraformPlanFixture();
+    const result = JSON.parse(execFileSync(process.execPath,[BIN,'--format','terraform','--json'],{input:raw,env,encoding:'utf8'}));
+    assert.equal(result.format, 'terraform');
+    assert.match(result.output, /Terraform refresh\/read lines omitted/);
+    const list = await handleRpcMessage({jsonrpc:'2.0',id:111,method:'tools/list'});
+    assert.ok(list.result.tools.find(t=>t.name==='compress_text').inputSchema.properties.format.enum.includes('terraform'));
+  } finally {
+    rmSync(env.SLIM_CTX_DATA_DIR,{recursive:true,force:true});
+  }
+});
+
+test('Terraform benchmark preserves every planned action and summary', () => {
+  const fixture = buildFixtures().find(item => item.name.startsWith('Terraform'));
+  const result = compressOutput(fixture.raw);
+  assert.equal(result.format, 'terraform');
+  assert.ok(result.stats.savedPct > 30);
+  assert.match(result.output, /must be replaced/);
+  assert.match(result.output, /Plan: 1 to add, 1 to change, 1 to destroy\./);
+  assert.match(result.output, /Warning: Deprecated attribute/);
+});

@@ -248,6 +248,34 @@ export function buildFixtures() {
     'FAILED: Build did NOT complete successfully (45 packages loaded, 210 targets configured)',
   ].join('\n');
 
+  // Terraform plan with refresh and data-read chatter before a replacement.
+  const terraformPlan = [
+    ...Array.from({ length: 40 }, (_, i) => `module.compute.aws_instance.node[${i}]: Refreshing state... [id=i-fixture${i}]`),
+    'data.aws_ami.latest: Reading...',
+    'data.aws_ami.latest: Read complete after 1s [id=ami-new]',
+    'Terraform used the selected providers to generate the following execution plan.',
+    'Resource actions are indicated with the following symbols:',
+    '-/+ destroy and then create replacement',
+    '  # aws_instance.worker must be replaced',
+    '-/+ resource "aws_instance" "worker" {',
+    '      ~ ami = "ami-old" -> "ami-new" # forces replacement',
+    '    }',
+    '  # aws_instance.web will be updated in-place',
+    '  ~ resource "aws_instance" "web" {',
+    '        id = "i-fixture"',
+    '        monitoring = false',
+    '        hibernation = false',
+    '        ebs_optimized = true',
+    '      ~ instance_type = "t3.micro" -> "t3.small"',
+    '    }',
+    'Plan: 1 to add, 1 to change, 1 to destroy.',
+    '╷',
+    '│ Warning: Deprecated attribute',
+    '│   on main.tf line 12, in resource "aws_instance" "web":',
+    '│ Please update the configuration.',
+    '╵',
+  ].join('\n');
+
   // Playwright list reporter with one failure.
   const playwrightRun = [
     'Running 62 tests using 4 workers',
@@ -368,6 +396,7 @@ export function buildFixtures() {
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
     { name: 'GitHub Actions (runner metadata, failed step)', raw: actionsLog },
     { name: 'Bazel build/test (progress chatter, 1 failed target)', raw: bazelLog },
+    { name: 'Terraform plan (40 refresh lines, replacement)', raw: terraformPlan },
   ];
 }
 

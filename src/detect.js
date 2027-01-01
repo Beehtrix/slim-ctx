@@ -7,6 +7,9 @@ export const JVM_BUILD_PROGRESS_RE =
  * exact diagnostics while folding runner-specific boilerplate.
  */
 
+// Resource/data addresses and exact pre-plan provider status lines.
+export const TERRAFORM_REFRESH_RE = /^[\w-]+(?:\[[^\]\n]*\])?(?:\.[\w-]+(?:\[[^\]\n]*\])?)+: (?:Refreshing state\.\.\.(?: \[id=.*\])?|Reading\.\.\.|Read complete after \d+(?:ms|s|m)(?:\d+s)?(?: \[id=.*\])?)$/;
+
 export const GH_ACTIONS_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z[ \t]/;
 
 export function detectFormat(text) {
@@ -114,6 +117,14 @@ export function detectFormat(text) {
     /^Executed \d+ out of \d+ tests?/m.test(sample);
   if ([bazelProgress, bazelBanner, bazelTest].filter(Boolean).length >= 2) {
     return 'bazel';
+  }
+
+  // Terraform and OpenTofu share human-readable plan output. The introduction
+  // and numeric summary are distinctive; do not match generic "Plan:" headings.
+  if (/^(?:Terraform|OpenTofu) (?:used the selected providers|will perform the following actions|planned the following actions|has compared your real infrastructure|encountered an error while generating this plan)\b/m.test(sample) ||
+      /^Plan: \d+ to add, \d+ to change, \d+ to destroy\.$/m.test(sample) ||
+      sample.split("\n").filter((line) => TERRAFORM_REFRESH_RE.test(line)).length >= 2) {
+    return 'terraform';
   }
 
   // Broad grep / rg / findstr output with repeated `path:line:text` lines (skip ISO timestamps!)

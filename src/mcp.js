@@ -10,7 +10,7 @@ import { readTailFile } from './tail.js';
 import { formatStatsReport, loadStats, recordRun } from './stats.js';
 import { expandRaw } from './expand.js';
 
-const FORMATS = ['auto', 'pytest', 'cargo-test', 'js-test', 'playwright-test', 'cypress', 'zig', 'elixir', 'curl-verbose', 'go-test', 'lint', 'unity-dotnet', 'roblox', 'git-diff', 'git-log', 'git-status', 'search', 'snapshot', 'build', 'docker-build', 'gh-actions', 'bazel', 'json-lines', 'generic'];
+const FORMATS = ['auto', 'pytest', 'cargo-test', 'js-test', 'playwright-test', 'cypress', 'zig', 'elixir', 'curl-verbose', 'go-test', 'lint', 'unity-dotnet', 'roblox', 'git-diff', 'git-log', 'git-status', 'search', 'snapshot', 'build', 'docker-build', 'gh-actions', 'bazel', 'terraform', 'json-lines', 'generic'];
 const MAX_RAW_ENTRIES = 5;
 const MAX_RAW_BYTES = 2 * 1024 * 1024;
 const MAX_EXPAND_LINES = 200;
