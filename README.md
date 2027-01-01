@@ -35,6 +35,14 @@ slim-ctx update            # check GitHub and update to the latest commit
 
 You can also pipe straight into it: `docker logs api --tail 500 | slim-ctx`.
 
+## Redacting credentials
+
+Run `slim-ctx --redact -- npm test` or pipe logs into `slim-ctx --redact`. Set `redact: true` in the options to `compressOutput` or the arguments to the MCP tools `run_slim`, `compress_text` and `compress_file`. The default is off.
+
+Filtering strips ANSI styling and replaces common bearer tokens, GitHub tokens, `sk-` keys, AWS `AKIA` access key IDs and `password=`, `secret=` or `api_key=` values with `[REDACTED]`. This happens before compression and before saving to `last-run.txt` or the MCP history. It also applies with `--raw`.
+
+This is best-effort filtering. Short or unfamiliar keys, encoded secrets and multiline values may remain. It does not rewrite source files, command arguments passed to the shell or earlier history. Inspect sensitive logs before sharing them.
+
 ## Supported outputs
 
 `pytest` · `cargo test` · `vitest` · `jest` · `node --test` · Playwright test runner · Cypress · `zig build` / `zig test` · Elixir `mix` / ExUnit · `curl -v` · `go test` · `tsc` · `eslint` · `ruff` · `unity` / `dotnet` · `roblox` · `git log` · `git diff` · `git status` · `rg`/`grep` · Playwright snapshots · build logs · Docker build logs · GitHub Actions logs (`gh-actions`) · Bazel build/test logs (`bazel`) · NDJSON logs · timestamped logs
@@ -89,6 +97,7 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 --no-stats           Omit the token-savings header line
 --stats-only         Print only the token-savings line (with --json: stats without the output)
 --json               Output structured JSON { format, output, stats, exitCode }
+--redact             Mask common secrets before compression and storage
 --raw                Pass output through uncompressed
 --since <days>       Show stats for the last N UTC days including today. Older lifetime totals have no daily history.
 --format <fmt>       With stats, show totals and daily buckets for one output format.
