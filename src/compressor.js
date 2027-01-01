@@ -8,6 +8,14 @@ import { detectFormat, isFormatterCheck, JVM_BUILD_PROGRESS_RE, GH_ACTIONS_TIMES
 
 const ANSI_RE = /\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\)|[@-Z\\-_])/g;
 
+/** Best-effort filtering before compression, truncation or history storage. */
+export function redactSecrets(text) {
+  return String(text ?? '').replace(ANSI_RE, '')
+    .replace(/(\bBearer[ \t]+)[a-z0-9._~+/-]+=*/gi, '$1[REDACTED]')
+    .replace(/\b(?:(?:ghp_|github_pat_|sk-)[A-Za-z0-9_-]{16,}|AKIA[A-Z0-9]{16}\b)/g, '[REDACTED]')
+    .replace(/(\b(?:password|secret|api_key)[ \t]*=[ \t]*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,;&]+)/gi, '$1[REDACTED]');
+}
+
 const ERROR_LINE_RE =
   /\b(error|err|fail|failed|failure|exception|traceback|panic|panicked|fatal|assertionerror|syntaxerror|typeerror|referenceerror|segfault|not ok|error\[e\d+\]|error ts\d+|caused by)\b/i;
 
@@ -1307,6 +1315,7 @@ export function compileKeepPatterns(patterns = []) {
  * @param {number} [options.maxLines] Soft cap for generic fallback (default 120)
  * @param {number} [options.maxTokens] Soft token cap, with diagnostics and summaries taking priority
  * @param {number} [options.contextLines] Context lines kept around git diffs (default 2)
+ * @param {boolean} [options.redact] Scrub common secrets before compression
  * @param {boolean} [options.quietOnPass] Keep only the concise summary for clean exit-code 0 output
  * @param {number|null} [options.exitCode] Command exit code used by quiet-on-pass
  * @param {Array<string|RegExp>} [options.keepPatterns] Raw lines matching any pattern always stay in the output
@@ -1317,7 +1326,7 @@ export function compressOutput(rawText, options = {}) {
     throw new RangeError('maxTokens must be a positive integer');
   }
   const keepRegexes = compileKeepPatterns(options.keepPatterns);
-  const raw = String(rawText ?? '');
+  const raw = options.redact === true ? redactSecrets(rawText) : String(rawText ?? '');
   const cleaned = cleanTerminalText(raw);
   const rawLines = cleaned.split('\n');
   const format = options.format && options.format !== 'auto' ? options.format : detectFormat(cleaned);
