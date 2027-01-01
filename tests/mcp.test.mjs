@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { handleRpcMessage } from '../src/mcp.js';
 
 test('initialize reports v1.3.0 and tools/list exposes expand_output', async () => {
@@ -18,6 +20,33 @@ test('initialize reports v1.3.0 and tools/list exposes expand_output', async () 
     assert.equal(limit.minimum, 1);
   }
   assert.equal(list.result.tools.find((t) => t.name === 'run_slim').inputSchema.properties.timeoutMs.minimum, 1);
+});
+
+test('SLIM_CTX_DISABLE_RUN=1 hides run_slim and blocks direct calls over stdio', (t) => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'slim-ctx-no-run-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const requests = [
+    { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+    {
+      jsonrpc: '2.0', id: 2, method: 'tools/call',
+      params: { name: 'run_slim', arguments: { command: 'echo ran > marker.txt' } },
+    },
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'compress_text', arguments: { text: 'Error: sample' } } },
+  ];
+  const cli = fileURLToPath(new URL('../bin/slim-ctx.mjs', import.meta.url));
+  const child = spawnSync(process.execPath, [cli, '--mcp'], {
+    cwd, encoding: 'utf8', timeout: 10000,
+    env: { ...process.env, SLIM_CTX_DISABLE_RUN: '1', SLIM_CTX_STATS_PATH: path.join(cwd, 'stats.json'), SLIM_CTX_DATA_DIR: cwd },
+    input: requests.map((request) => JSON.stringify(request)).join('\n') + '\n',
+  });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(fs.existsSync(path.join(cwd, 'marker.txt')), false);
+  const replies = child.stdout.trim().split('\n').map((line) => JSON.parse(line));
+  const result = (id) => replies.find((reply) => reply.id === id).result;
+  assert.deepEqual(result(1).tools.map((tool) => tool.name), ['compress_text', 'compress_file', 'expand_output', 'get_savings']);
+  assert.equal(result(2).isError, true);
+  assert.match(result(2).content[0].text, /run_slim.*disabled/);
+  assert.match(result(3).content[0].text, /Error: sample/);
 });
 
 test('invalid maxTokens is rejected before running a command or reading a file', async () => {
