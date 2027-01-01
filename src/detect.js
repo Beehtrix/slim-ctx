@@ -116,6 +116,16 @@ export function detectFormat(text) {
     return 'bazel';
   }
 
+  // Semgrep / Bandit security scan output
+  if (
+    (/^>> Issue: \[B\d+:/m.test(sample) && /(?:Severity:|Confidence:|Location:)/m.test(sample)) ||
+    (/^Run started:/m.test(sample) && /^Test results:/m.test(sample)) ||
+    (/^Scan Summary/m.test(sample) && /(?:Findings|CODE FINDINGS|Semgrep)/i.test(sample)) ||
+    (/^\s*❯❱\s+\S+/m.test(sample) && /^\s*Details:\s+https?:\/\//m.test(sample))
+  ) {
+    return 'security-scan';
+  }
+
   // Broad grep / rg / findstr output with repeated `path:line:text` lines (skip ISO timestamps!)
   const searchLines = sample
     .split('\n')

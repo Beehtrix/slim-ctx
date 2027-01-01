@@ -63,6 +63,43 @@ function collapseConsecutiveDuplicates(lines) {
   return out;
 }
 
+function compressSecurityScan(lines) {
+  // Fold repetitive progress, box-drawing chrome, and reference-link boilerplate
+  // from Semgrep and Bandit while keeping every finding, location, severity,
+  // CWE, snippet line, and summary intact.
+  const out = [];
+  let omitted = 0;
+  const flush = () => {
+    if (omitted > 0) {
+      out.push(`... (${omitted} security scan boilerplate line${omitted === 1 ? '' : 's'} omitted)`);
+      omitted = 0;
+    }
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const isBanditNoise =
+      /^-{10,}$/.test(trimmed) ||
+      /^More Info:\s+https?:\/\/bandit\.readthedocs\.io\//.test(trimmed) ||
+      /^Files skipped \(\d+\):/.test(trimmed) ||
+      /^Total lines skipped \(#nosec\):/.test(trimmed);
+    const isSemgrepNoise =
+      /^[┌└│├┤┬┴┼─━═]{4,}/.test(trimmed) ||
+      /^[┆⋮]\s*$/.test(trimmed) ||
+      /^Details:\s+https?:\/\/sg\.run\//.test(trimmed) ||
+      /^(?:Ran \d+ rules? on \d+ files?:|Waiting for .*scan)/i.test(trimmed) ||
+      /^Scanning \d+ files?/.test(trimmed);
+    if (isBanditNoise || isSemgrepNoise) {
+      omitted += 1;
+      continue;
+    }
+    flush();
+    out.push(line);
+  }
+  flush();
+  return out;
+}
+
 function compressDockerBuild(lines) {
   // BuildKit interleaves step output. Only omit known transfer chatter from
   // steps that actually completed, never the output of a failing or unfinished step.
@@ -1376,6 +1413,9 @@ export function compressOutput(rawText, options = {}) {
       break;
     case 'unity-dotnet':
       resultLines = compressUnityDotnet(rawLines);
+      break;
+    case 'security-scan':
+      resultLines = compressSecurityScan(rawLines);
       break;
     case 'docker-build':
       resultLines = compressDockerBuild(rawLines);

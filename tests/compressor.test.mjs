@@ -1342,3 +1342,52 @@ test('CLI --keep-pattern is repeatable and rejects an invalid regex before runni
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('compresses Bandit security scan output while preserving findings and summary', () => {
+  const raw = [
+    'Run started:2027-01-01 00:00:00.000000',
+    '',
+    'Test results:',
+    '>> Issue: [B602:subprocess_popen_with_shell_equals_true] subprocess call with shell=True identified.',
+    '   Severity: High   Confidence: High',
+    '   CWE: CWE-78 (https://cwe.mitre.org/data/definitions/78.html)',
+    '   More Info: https://bandit.readthedocs.io/en/1.7.8/plugins/b602_subprocess_popen_with_shell_equals_true.html',
+    '   Location: app/runner.py:42:4',
+    '--------------------------------------------------',
+    'Code scanned:',
+    '    Total lines of code: 420',
+    '    Total lines skipped (#nosec): 0',
+    'Files skipped (0):',
+  ].join('\n');
+
+  const res = compressOutput(raw);
+  assert.equal(res.format, 'security-scan');
+  assert.match(res.output, /B602:subprocess_popen_with_shell_equals_true/);
+  assert.match(res.output, /Severity: High/);
+  assert.match(res.output, /Location: app\/runner\.py:42:4/);
+  assert.doesNotMatch(res.output, /More Info: https:\/\/bandit\.readthedocs\.io/);
+  assert.doesNotMatch(res.output, /^-{10,}$/m);
+});
+
+test('compresses Semgrep security scan output while preserving rule findings', () => {
+  const raw = [
+    'Scanning 25 files with 120 Code rules:',
+    'Ran 120 rules on 25 files: 1 finding.',
+    '┌────────────────────┐',
+    '│ Scan Status        │',
+    '└────────────────────┘',
+    '  src/db.py',
+    '    ❯❱ python.lang.security.audit.formatted-sql-query',
+    '          Detected formatted SQL query.',
+    '          Details: https://sg.run/abcd',
+    '           12┆ cur.execute(f"SELECT * FROM users WHERE id={uid}")',
+    '           ┆',
+  ].join('\n');
+
+  const res = compressOutput(raw);
+  assert.equal(res.format, 'security-scan');
+  assert.match(res.output, /python\.lang\.security\.audit\.formatted-sql-query/);
+  assert.match(res.output, /cur\.execute\(f"SELECT \* FROM users WHERE id=\{uid\}"\)/);
+  assert.doesNotMatch(res.output, /Details: https:\/\/sg\.run/);
+  assert.doesNotMatch(res.output, /Scanning 25 files/);
+});
