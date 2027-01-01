@@ -103,6 +103,26 @@ test('compress_text buffers raw output and expand_output searches and slices omi
   assert.match(missing.result.content[0].text, /Unknown raw run id/);
 });
 
+test('expand_output accepts regex and context options', async () => {
+  const compressed = await handleRpcMessage({
+    jsonrpc: '2.0', id: 8, method: 'tools/call',
+    params: { name: 'compress_text', arguments: { text: 'alpha\nnoise\nError: 42\ncontext' } },
+  });
+  const id = /raw: (run-\d+)/.exec(compressed.result.content[0].text)[1];
+  const found = await handleRpcMessage({
+    jsonrpc: '2.0', id: 9, method: 'tools/call',
+    params: { name: 'expand_output', arguments: { id, query: '^error:', regex: true, context: 1 } },
+  });
+  assert.match(found.result.content[0].text, /3: Error: 42/);
+  assert.match(found.result.content[0].text, /2: noise/);
+  const invalid = await handleRpcMessage({
+    jsonrpc: '2.0', id: 10, method: 'tools/call',
+    params: { name: 'expand_output', arguments: { id, query: '[', regex: true } },
+  });
+  assert.equal(invalid.result.isError, true);
+  assert.match(invalid.result.content[0].text, /Invalid regex/);
+});
+
 test('compress_file reads only the trailing chunk of a large file', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slim-ctx-mcp-'));
   const filePath = path.join(dir, 'big.log');

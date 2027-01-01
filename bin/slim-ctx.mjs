@@ -28,6 +28,7 @@ function parseArgs(argv) {
     query: null,
     lines: null,
     expandError: null,
+    regex: false,
     command: [],
   };
 
@@ -82,6 +83,8 @@ function parseArgs(argv) {
     } else if (arg === '--context' && argv[i + 1]) {
       opts.contextLines = Math.max(0, Number(argv[i + 1]) || 2);
       i += 1;
+    } else if (arg === '--regex') {
+      opts.regex = true;
     } else if (arg === '--query') {
       if (argv[i + 1] === undefined) opts.expandError = '--query needs a value';
       else { opts.query = argv[i + 1]; i += 1; }
@@ -115,7 +118,7 @@ function printHelp() {
   slim-ctx uninstall [--dry-run]              Remove slim-ctx from AI tool configs
   slim-ctx stats [--json] [--since <days> | --reset]  Show local token savings
   slim-ctx doctor [--json]                    Check detected AI tools, PATH, hook & updates
-  slim-ctx expand [--query <text>] [--lines <start>-<end>]  Inspect omitted lines from the last run
+  slim-ctx expand [--query <text>] [--regex] [--context <n>] [--lines <start>-<end>]  Inspect omitted lines from the last run
   slim-ctx update [--check] [--json]          Check GitHub and refresh cached copy
   slim-ctx [options] -- <command>             Run a command and compress its output
   <command> | slim-ctx [options]              Compress piped stdout/stderr
@@ -204,7 +207,7 @@ async function main() {
       console.error('No previous raw output saved yet. Run a command with `slim-ctx -- <cmd>` first, then `slim-ctx expand`.');
       process.exit(1);
     }
-    console.log(expandRaw(raw, { query: opts.query, startLine: range?.startLine, endLine: range?.endLine }));
+    console.log(expandRaw(raw, { query: opts.query, startLine: range?.startLine, endLine: range?.endLine, context: opts.contextLines, regex: opts.regex }));
     process.exit(0);
   }
   if (opts.subcommand === 'doctor') {
