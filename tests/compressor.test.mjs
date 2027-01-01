@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1390,4 +1390,376 @@ test('compresses Semgrep security scan output while preserving rule findings', (
   assert.match(res.output, /cur\.execute\(f"SELECT \* FROM users WHERE id=\{uid\}"\)/);
   assert.doesNotMatch(res.output, /Details: https:\/\/sg\.run/);
   assert.doesNotMatch(res.output, /Scanning 25 files/);
+});
+
+test('folds clean webpack assets and modules but keeps ERROR and WARNING blocks and the summary', () => {
+  const raw = [
+    ...Array.from({ length: 6 }, (_, i) => `asset chunk-${i}.js ${i + 10} KiB [emitted] [minimized] (name: chunk-${i})`),
+    'runtime modules 663 bytes 3 modules',
+    'cacheable modules 1.5 MiB',
+    '  modules by path ./node_modules/ 1.4 MiB',
+    '    ./node_modules/pkg/a.js 4 KiB [built] [code generated]',
+    '    ./node_modules/pkg/b.js 4 KiB [built] [code generated]',
+    '  ./src/index.js 225 bytes [built] [code generated]',
+    'ERROR in ./src/app.js 3:0-25',
+    "Module not found: Error: Can't resolve './missing' in '/app/src'",
+    ' @ ./src/index.js 1:0-20',
+    '',
+    'WARNING in ./src/util.js 9:4-12',
+    'export "helper" (imported as "helper") was not found in ./lib',
+    'webpack 5.90.0 compiled with 1 error and 1 warning in 2345 ms',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'bundler');
+  assert.match(output, /asset and module lines omitted/);
+  assert.doesNotMatch(output, /chunk-3\.js|node_modules\/pkg/);
+  for (const kept of [
+    'ERROR in ./src/app.js 3:0-25',
+    "Can't resolve './missing'",
+    '@ ./src/index.js 1:0-20',
+    'WARNING in ./src/util.js 9:4-12',
+    'was not found in ./lib',
+    'webpack 5.90.0 compiled with 1 error and 1 warning in 2345 ms',
+  ]) {
+    assert.ok(output.includes(kept), `missing: ${kept}`);
+  }
+});
+
+test('a clean webpack build keeps its compiled line, and esbuild size rows fold', () => {
+  const clean = compressOutput(
+    ['asset main.js 244 KiB [emitted] [minimized] (name: main)', 'cacheable modules 1.5 MiB', 'webpack 5.90.0 compiled successfully in 1234 ms'].join('\n'),
+  );
+  assert.equal(clean.format, 'bundler');
+  assert.match(clean.output, /webpack 5\.90\.0 compiled successfully in 1234 ms/);
+
+  const esbuild = compressOutput(
+    ['  dist/app.js      144.2kb', '  dist/app.css       2.1kb', '', '⚡ Done in 12ms'].join('\n'),
+  );
+  assert.equal(esbuild.format, 'bundler');
+  assert.match(esbuild.output, /⚡ Done in 12ms/);
+  assert.doesNotMatch(esbuild.output, /144\.2kb/);
+
+  const failed = compressOutput(
+    ['  dist/app.js  144.2kb', '✘ [ERROR] Could not resolve "./missing"', '', '    src/app.js:1:7:', "      1 │ import x from './missing'", '⚡ Done in 12ms'].join('\n'),
+  );
+  assert.match(failed.output, /Could not resolve "\.\/missing"/);
+  assert.match(failed.output, /src\/app\.js:1:7:/);
+});
+
+test('does not detect bundler for a lone asset-looking line', () => {
+  assert.notEqual(compressOutput('asset main.js 244 KiB [emitted]\nnothing else').format, 'bundler');
+});
+
+test('folds k6 logo, ticks and passing checks but keeps config, failed checks, thresholds and metrics', () => {
+  const raw = [
+    '          /\\      |‾‾| /‾‾/   /‾‾/',
+    '     /\\  /  \\     |  |/  /   /  /',
+    '  / __________ \\  |__| \\__\\ \\_____/ .io',
+    '',
+    '  execution: local',
+    '     script: test.js',
+    '  scenarios: (100.00%) 1 scenario, 10 max VUs, 40s max duration',
+    ...Array.from({ length: 8 }, (_, i) => `running (0m0${i}.0s), 10/10 VUs, ${i * 12} complete and 0 interrupted iterations`),
+    'default   [  30% ] 10 VUs  03.0s/10s',
+    'default   [  60% ] 10 VUs  06.0s/10s',
+    'running (0m10.0s), 00/10 VUs, 120 complete and 0 interrupted iterations',
+    'default ✓ [ 100% ] 10 VUs  10s',
+    '     ✓ status is 200',
+    '     ✗ body ok',
+    '      ↳  95% — ✓ 114 / ✗ 6',
+    '     checks.........................: 95.00% ✓ 114 ✗ 6',
+    '     http_req_duration..............: avg=110ms p(95)=620ms p(99)=900ms',
+    "     ✓ 'rate<0.1' rate=0.05",
+    "     ✗ 'p(95)<500' p(95)=620ms",
+    "ERRO[0010] thresholds on metrics 'http_req_duration' have been crossed",
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'load-test');
+  assert.match(output, /progress and passing check lines omitted/);
+  assert.doesNotMatch(output, /running \(0m03\.0s\)|\[  30% \]|\|‾‾\|/);
+  for (const kept of [
+    'execution: local',
+    'script: test.js',
+    'scenarios: (100.00%) 1 scenario',
+    'running (0m10.0s), 00/10 VUs, 120 complete',
+    '✗ body ok',
+    '↳  95% — ✓ 114 / ✗ 6',
+    'checks.........................: 95.00%',
+    'p(95)=620ms p(99)=900ms',
+    "✓ 'rate<0.1' rate=0.05",
+    "✗ 'p(95)<500' p(95)=620ms",
+    "thresholds on metrics 'http_req_duration' have been crossed",
+  ]) {
+    assert.ok(output.includes(kept), `missing: ${kept}`);
+  }
+  assert.doesNotMatch(output, /✓ status is 200/);
+});
+
+test('detects a wrk run and does not detect load-test for a lone running line', () => {
+  const wrk = [
+    'Running 10s test @ http://localhost:8080',
+    '  2 threads and 10 connections',
+    '  Thread Stats   Avg      Stdev     Max   +/- Stdev',
+    '    Latency    12.3ms    4.1ms  90.0ms   88.00%',
+    '  Non-2xx or 3xx responses: 12',
+    'Requests/sec:   812.10',
+  ].join('\n');
+  const result = compressOutput(wrk);
+  assert.equal(result.format, 'load-test');
+  assert.match(result.output, /Non-2xx or 3xx responses: 12/);
+  assert.match(result.output, /Requests\/sec:   812\.10/);
+  assert.notEqual(compressOutput('running (fast), keep going\nok').format, 'load-test');
+});
+
+// PR #93: dbt
+test('folds dbt START and passing rows but keeps ERROR, FAIL and WARN rows and the Done line', () => {
+  const raw = [
+    '12:00:01  Running with dbt=1.7.4',
+    '12:00:02  Found 5 models, 2 tests, 0 snapshots',
+    '12:00:03  1 of 5 START sql table model analytics.stg_users ........ [RUN]',
+    '12:00:04  1 of 5 OK created sql table model analytics.stg_users ..... [SELECT 100 in 1.2s]',
+    '12:00:04  2 of 5 START sql view model analytics.stg_orders ........... [RUN]',
+    '12:00:05  2 of 5 OK created sql view model analytics.stg_orders ...... [CREATE VIEW in 0.3s]',
+    '12:00:05  3 of 5 ERROR creating sql table model analytics.broken ..... [ERROR in 0.5s]',
+    '12:00:06  4 of 7 PASS not_null_users_id .............................. [PASS in 0.3s]',
+    '12:00:06  5 of 7 WARN 3 unique_orders_id ............................. [WARN 3 in 0.2s]',
+    '12:00:06  6 of 7 FAIL 2 accepted_values_status ....................... [FAIL 2 in 0.4s]',
+    '12:00:07  Completed with 1 error and 1 warning:',
+    '12:00:07  Database Error in model broken (models/broken.sql)',
+    '12:00:07    column "a" does not exist',
+    '12:00:07    compiled code at target/run/proj/models/broken.sql',
+    '12:00:07  Done. PASS=4 WARN=1 ERROR=2 SKIP=0 TOTAL=7',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'dbt');
+  assert.match(output, /\.\.\. \(4 START and passing model\/test rows omitted\)/);
+  assert.match(output, /\.\.\. \(1 START and passing model\/test rows omitted\)/);
+  assert.doesNotMatch(output, /stg_users|stg_orders|not_null_users_id/);
+  assert.ok(output.includes('Done. PASS=4 WARN=1 ERROR=2 SKIP=0 TOTAL=7'));
+});
+
+test('an all-passing dbt run keeps its Done line and a lone "1 of 2 OK" line is not detected', () => {
+  const run = compressOutput(
+    ['1 of 2 START sql view model a.x [RUN]', '1 of 2 OK created sql view model a.x [CREATE VIEW in 0.1s]', '2 of 2 OK created sql view model a.y [CREATE VIEW in 0.1s]', 'Done. PASS=2 WARN=0 ERROR=0 SKIP=0 TOTAL=2'].join('\n'),
+  );
+  assert.equal(run.format, 'dbt');
+  assert.match(run.output, /Done\. PASS=2 WARN=0 ERROR=0 SKIP=0 TOTAL=2/);
+  assert.notEqual(compressOutput('1 of 2 OK\nmisc').format, 'dbt');
+});
+
+// PR #94: dropPatterns / --drop-pattern
+test('dropPatterns removes matching noise, counts it, and never drops error lines or keepPatterns lines', () => {
+  const raw = [
+    'GET /healthz 200 1ms',
+    'service started',
+    'GET /healthz 200 2ms',
+    'GET /healthz 500 error: upstream failed',
+    '[telemetry] sent batch 1',
+    '[telemetry] sent batch 2 [AUDIT]',
+    'done',
+  ].join('\n');
+
+  const plain = compressOutput(raw, { format: 'generic' });
+  const dropped = compressOutput(raw, { format: 'generic', dropPatterns: [/GET \/healthz/, '^\\[telemetry\\]'], keepPatterns: [/\[AUDIT\]/] });
+  assert.match(dropped.output, /\.\.\. \(3 lines dropped by drop-pattern\)/);
+  assert.doesNotMatch(dropped.output, /healthz 200|sent batch 1/);
+  assert.match(dropped.output, /healthz 500 error: upstream failed/);
+  assert.match(dropped.output, /sent batch 2 \[AUDIT\]/);
+  assert.equal(dropped.stats.rawLines, 7);
+  assert.equal(dropped.stats.rawTokens, plain.stats.rawTokens);
+  assert.equal(compressOutput(raw, { format: 'generic', dropPatterns: [] }).output, plain.output);
+  assert.throws(() => compressOutput('x', { dropPatterns: ['['] }), /Invalid drop pattern "\["/);
+});
+
+test('CLI --drop-pattern is repeatable and rejects an invalid regex before running anything', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-drop-'));
+  try {
+    const env = { ...process.env, SLIM_CTX_DATA_DIR: dir, SLIM_CTX_STATS_PATH: join(dir, 'stats.json') };
+    const run = (args, input) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env, input });
+    const input = ['ping ok', 'ping ok 2', 'proxy: connected', 'ERROR: boom at app.js:9', 'build finished'].join('\n');
+
+    const ok = run(['--no-stats', '--drop-pattern', '^ping', '--drop-pattern', 'proxy:'], input);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.doesNotMatch(ok.stdout, /ping ok|proxy:/);
+    assert.match(ok.stdout, /3 lines dropped by drop-pattern/);
+    assert.match(ok.stdout, /ERROR: boom at app\.js:9/);
+
+    const bad = run(['--drop-pattern', '['], input);
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /Invalid drop pattern/);
+    const missing = run(['--drop-pattern'], input);
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /--drop-pattern requires a regular expression/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// PR #95: Python tracebacks
+test('Python traceback folds deep library runs and keeps every location and both ends', () => {
+  const { raw } = buildFixtures().find((f) => f.name.startsWith('Python traceback'));
+  const result = compressOutput(raw);
+  assert.equal(result.format, 'python-traceback');
+  assert.ok(result.stats.slimLines < 20);
+  assert.match(result.output, /\(62 library frames\)/);
+  assert.ok(result.output.startsWith(raw.split('\n').slice(0, 5).join('\n')));
+  assert.ok(result.output.endsWith(raw.split('\n').slice(-7).join('\n')));
+  const kept = compressOutput(raw, { keepPatterns: ['layer_41\\.py'] });
+  assert.ok(kept.output.includes('layer_41.py'));
+});
+
+test('Python traceback compression coexists with pytest and the explicit CLI and MCP formats', async () => {
+  const { raw } = buildFixtures().find((f) => f.name.startsWith('Python traceback'));
+  const summary = '====== 1 failed, 3 passed in 0.42s ======';
+  const result = compressOutput(['====== test session starts ======', '====== FAILURES ======', raw, summary].join('\n'));
+  assert.equal(result.format, 'pytest');
+  assert.match(result.output, /\(62 library frames\)/);
+  assert.ok(result.output.endsWith(summary));
+  const list = await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  const tool = list.result.tools.find((t) => t.name === 'compress_text');
+  assert.ok(tool.inputSchema.properties.format.enum.includes('python-traceback'));
+});
+
+// PR #98: Git transfer
+test('git transfer folds progress while preserving completed and unfinished phases', () => {
+  const raw = [
+    "Cloning into 'example'...",
+    'remote: Enumerating objects: 5, done.',
+    'remote: Counting objects: 20% (1/5)\rremote: Counting objects: 40% (2/5)\rremote: Counting objects: 100% (5/5), done.     ',
+    'remote: Total 5 (delta 0), reused 0 (delta 0)',
+    'Receiving objects: 20% (1/5)\rReceiving objects: 40% (2/5)',
+    'fatal: early EOF',
+    'error: index-pack failed',
+  ].join('\n');
+  const result = compressOutput(raw);
+  assert.equal(result.format, 'git-transfer');
+  assert.match(result.output, /Git transfer progress lines omitted/);
+  assert.ok(result.output.includes('Receiving objects: 40% (2/5)'));
+  assert.ok(result.output.includes('fatal: early EOF'));
+});
+
+test('git transfer detection is conservative and leaves unrecognized lines intact', () => {
+  const generic = 'Counting objects: 20% (1/5)\nCounting objects: 40% (2/5)\nJob finished';
+  assert.equal(compressOutput(generic).format, 'generic');
+  const raw = 'remote: Counting objects: 20% (1/5) - src/a.js:12\nCounting objects: 999% (1/5)\nUpdating assets';
+  assert.equal(compressOutput(raw, { format: 'git-transfer' }).output, raw);
+});
+
+// PR #105: Terraform / OpenTofu plans
+const terraformPlanFixture = (tool = 'Terraform') => [
+  'aws_s3_bucket.old: Refreshing state... [id=old-bucket]',
+  'data.aws_caller_identity.current: Reading...',
+  'data.aws_caller_identity.current: Read complete after 0s [id=123456789012]',
+  '',
+  tool + ' used the selected providers to generate the following execution plan.',
+  'Resource actions are indicated with the following symbols:',
+  '  + create',
+  '  ~ update in-place',
+  '  - destroy',
+  '-/+ destroy and then create replacement',
+  '',
+  '  # aws_s3_bucket.new will be created',
+  '  + resource "aws_s3_bucket" "new" {',
+  '      + bucket = "new-bucket"',
+  '    }',
+  '  # aws_instance.app will be updated in-place',
+  '  ~ resource "aws_instance" "app" {',
+  '        id = "i-example"',
+  '        monitoring = false',
+  '        hibernation = false',
+  '        ebs_optimized = true',
+  '      ~ instance_type = "t3.micro" -> "t3.small"',
+  '    }',
+  '  # aws_instance.worker must be replaced',
+  '-/+ resource "aws_instance" "worker" {',
+  '      ~ ami = "ami-old" -> "ami-new" # forces replacement',
+  '    }',
+  'Plan: 1 to add, 1 to change, 1 to destroy.',
+  '╷',
+  '│ Warning: Deprecated parameter',
+  '│   on main.tf line 42, in resource "aws_instance" "app":',
+  '╵',
+].join('\n');
+
+test('Terraform and OpenTofu plans fold only identifiable noise and retain actions', () => {
+  for (const tool of ['Terraform', 'OpenTofu']) {
+    const { format, output } = compressOutput(terraformPlanFixture(tool));
+    assert.equal(format, 'terraform');
+    assert.match(output, /Terraform refresh\/read lines omitted/);
+    assert.match(output, /Terraform unchanged attribute lines omitted/);
+    assert.doesNotMatch(output, /Refreshing state|hibernation = false/);
+    assert.ok(output.includes('Plan: 1 to add, 1 to change, 1 to destroy.'));
+    assert.ok(output.includes('│ Warning: Deprecated parameter'));
+  }
+});
+
+test('Terraform benchmark preserves every planned action and summary', () => {
+  const fixture = buildFixtures().find((item) => item.name.startsWith('Terraform'));
+  const result = compressOutput(fixture.raw);
+  assert.equal(result.format, 'terraform');
+  assert.ok(result.stats.savedPct > 30);
+  assert.match(result.output, /must be replaced/);
+  assert.match(result.output, /Plan: 1 to add, 1 to change, 1 to destroy\./);
+});
+
+// PR #100: redaction
+test('redaction is opt-in and keeps ordinary identifiers and diagnostics', () => {
+  const normal = 'ERROR src/token.js:42 password_reset my_secret=value sk-demo ghp_test secretariat';
+  const samples = [
+    'Authorization: Bearer test.value-123==', 'ghp_' + 'a'.repeat(36),
+    'github_pat_' + 'b'.repeat(72), 'sk-proj-' + 'x'.repeat(32),
+    'sk-ant-api03-' + 'y'.repeat(32), 'AKIA' + 'Z'.repeat(16),
+    'password="a test value"', 'SECRET=sample-123', 'api_key = sample-456',
+    'pass\x1b[31mword=sample-789',
+  ];
+  const compress = (text, redact) => compressOutput(text, { format: 'generic', redact }).output;
+  assert.equal(compress(normal, true), normal);
+  for (const sample of samples) {
+    assert.equal(compress(sample), cleanTerminalText(sample));
+    assert.equal(compress(sample, false), compress(sample));
+    const out = compress(sample, true);
+    assert.match(out, /\[REDACTED\]/);
+    assert.doesNotMatch(out, /test.value|aaaa|bbbb|xxxx|yyyy|ZZZZ|a test value|sample-/);
+  }
+});
+
+test('CLI redacts before raw output and last-run persistence', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'slim-redact-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const input = 'ERROR password=fake-value\n';
+  const env = { ...process.env, SLIM_CTX_DATA_DIR: dir, SLIM_CTX_NO_SAVE: '0', SLIM_CTX_STATS_PATH: join(dir, 'stats.json') };
+  for (const args of [[], ['--raw'], ['--json']]) {
+    const out = execFileSync(process.execPath, [BIN, '--redact', ...args], { input, env, encoding: 'utf8' });
+    assert.match(out, /password=\[REDACTED\]/);
+    assert.doesNotMatch(out, /fake-value/);
+    assert.equal(readFileSync(join(dir, 'last-run.txt'), 'utf8'), 'ERROR password=[REDACTED]\n');
+  }
+  assert.equal(execFileSync(process.execPath, [BIN, '--raw'], { input, env, encoding: 'utf8' }), input);
+});
+
+// PR #102: --timeout
+test('CLI --timeout limits wrapped commands and zero disables the timer', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-timeout-'));
+  try {
+    writeFileSync(join(dir, 'slow.cjs'), 'setTimeout(() => process.exit(7), 300);');
+    const run = (ms) => spawnSync(process.execPath, [BIN, '--timeout', ms, '--', process.execPath, 'slow.cjs'], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, SLIM_CTX_STATS_PATH: join(dir, 'stats.json') },
+    });
+    const timed = run('20');
+    assert.equal(timed.status, 124);
+    assert.match(timed.stdout, /Command timed out after 20ms/);
+    assert.equal(run('0').status, 7);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI --timeout rejects invalid or missing milliseconds', () => {
+  for (const args of [[], ['-1'], ['abc'], ['1.5'], ['2147483648'], ['--', 'node', '-v']]) {
+    const result = spawnSync(process.execPath, [BIN, '--timeout', ...args], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--timeout requires/);
+  }
 });

@@ -11,6 +11,65 @@ import { compressOutput } from '../src/compressor.js';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 export function buildFixtures() {
+  // dbt run with many passing models and one failure.
+  const dbtLog = [
+    '12:00:01  Running with dbt=1.7.4',
+    '12:00:02  Found 60 models, 0 tests, 0 snapshots',
+    ...Array.from({ length: 59 }, (_, i) => [
+      `12:00:03  ${i + 1} of 60 START sql table model analytics.model_${i} ........ [RUN]`,
+      `12:00:04  ${i + 1} of 60 OK created sql table model analytics.model_${i} ... [SELECT 100 in 1.2s]`,
+    ]).flat(),
+    '12:00:09  60 of 60 ERROR creating sql table model analytics.broken ...... [ERROR in 0.5s]',
+    '12:00:09  Completed with 1 error and 0 warnings:',
+    '12:00:09  Database Error in model broken (models/broken.sql)',
+    '12:00:09    column "a" does not exist',
+    '12:00:09    compiled code at target/run/proj/models/broken.sql',
+    '12:00:09  Done. PASS=59 WARN=0 ERROR=1 SKIP=0 TOTAL=60',
+  ].join('\n');
+
+  const pythonTraceback = [
+    'Traceback (most recent call last):',
+    '  File "/app/main.py", line 8, in serve',
+    '    return await app(scope, receive, send)',
+    ...Array.from({ length: 64 }, (_, i) => [
+      `  File "/venv/lib/python3.12/site-packages/web/layer_${i}.py", line ${i + 10}, in dispatch`,
+      '    response = await self.app(scope, receive, send)',
+    ]).flat(),
+    '  File "/app/routes.py", line 27, in get_item',
+    '    return items[key]',
+    '           ~~~~~^^^^^',
+    "KeyError: 'missing'",
+    'Process exited with code 1',
+  ].join('\n');
+
+  // Terraform plan with refresh and data-read chatter before a replacement.
+  const terraformPlan = [
+    ...Array.from({ length: 40 }, (_, i) => `module.compute.aws_instance.node[${i}]: Refreshing state... [id=i-fixture${i}]`),
+    'data.aws_ami.latest: Reading...',
+    'data.aws_ami.latest: Read complete after 1s [id=ami-new]',
+    'Terraform used the selected providers to generate the following execution plan.',
+    'Resource actions are indicated with the following symbols:',
+    '-/+ destroy and then create replacement',
+    '  # aws_instance.worker must be replaced',
+    '-/+ resource "aws_instance" "worker" {',
+    '      ~ ami = "ami-old" -> "ami-new" # forces replacement',
+    '    }',
+    '  # aws_instance.web will be updated in-place',
+    '  ~ resource "aws_instance" "web" {',
+    '        id = "i-fixture"',
+    '        monitoring = false',
+    '        hibernation = false',
+    '        ebs_optimized = true',
+    '      ~ instance_type = "t3.micro" -> "t3.small"',
+    '    }',
+    'Plan: 1 to add, 1 to change, 1 to destroy.',
+    '╷',
+    '│ Warning: Deprecated attribute',
+    '│   on main.tf line 12, in resource "aws_instance" "web":',
+    '│ Please update the configuration.',
+    '╵',
+  ].join('\n');
+
   // 1. pytest verbose output with 120 passing tests and 1 real failure
   const pytestPassed = Array.from({ length: 120 }, (_, i) =>
     `tests/api/test_handler_${String(i % 8)}.py::TestSuite::test_case_${i} PASSED [ ${String(Math.round(((i + 1) / 121) * 100)).padStart(3)}%]`,
@@ -225,6 +284,43 @@ export function buildFixtures() {
     'Job completed: failure',
   ].map((line, i) => `2026-12-29T06:24:13.${String(i).padStart(9, '0')}Z ${line}`).join('\n');
 
+  // webpack build with one missing import.
+  const webpackLog = [
+    ...Array.from({ length: 25 }, (_, i) => `asset chunk-${i}.js ${i + 10} KiB [emitted] [minimized] (name: chunk-${i})`),
+    'runtime modules 663 bytes 3 modules',
+    'cacheable modules 1.5 MiB',
+    '  modules by path ./node_modules/ 1.4 MiB',
+    ...Array.from({ length: 30 }, (_, i) => `    ./node_modules/pkg/file-${i}.js 4 KiB [built] [code generated]`),
+    '  ./src/index.js 225 bytes [built] [code generated]',
+    "ERROR in ./src/app.js 3:0-25",
+    "Module not found: Error: Can't resolve './missing' in '/app/src'",
+    ' @ ./src/index.js 1:0-20',
+    'webpack 5.90.0 compiled with 1 error in 2345 ms',
+  ].join('\n');
+
+  // k6 run with per-second ticks and a failed threshold.
+  const k6Log = [
+    '          /\\      |‾‾| /‾‾/   /‾‾/',
+    '     /\\  /  \\     |  |/  /   /  /',
+    '    /  \\/    \\    |     (   /   ‾‾\\',
+    '   /          \\   |  |\\  \\ |  (‾)  |',
+    '  / __________ \\  |__| \\__\\ \\_____/ .io',
+    '',
+    '  execution: local',
+    '     script: test.js',
+    '  scenarios: (100.00%) 1 scenario, 10 max VUs, 40s max duration',
+    ...Array.from({ length: 30 }, (_, i) => `running (${String(i).padStart(2, '0')}.0s), 10/10 VUs, ${i * 12} complete and 0 interrupted iterations`),
+    ...Array.from({ length: 30 }, (_, i) => `default   [ ${String(i * 3).padStart(3, ' ')}% ] 10 VUs  ${String(i).padStart(2, '0')}.0s/30s`),
+    'running (30.0s), 00/10 VUs, 360 complete and 0 interrupted iterations',
+    '     ✓ status is 200',
+    '     ✗ body ok',
+    '      ↳  95% — ✓ 342 / ✗ 18',
+    '     checks.........................: 95.00% ✓ 342 ✗ 18',
+    '     http_req_duration..............: avg=110ms p(95)=620ms p(99)=900ms',
+    "     ✗ 'p(95)<500' p(95)=620ms",
+    'ERRO[0030] thresholds on metrics \'http_req_duration\' have been crossed',
+  ].join('\n');
+
   // 14. Bazel build/test run with progress chatter and one failing test target.
   const bazelLog = [
     'Loading: 0 packages loaded',
@@ -340,10 +436,23 @@ export function buildFixtures() {
 
   return [
     { name: 'pytest (120 pass, 1 fail)', raw: pytest },
+    { name: 'Python traceback (64 library frames)', raw: pythonTraceback },
     { name: 'cargo test (55 build, 140 pass, 1 fail)', raw: cargoTest },
     { name: 'vitest (80 pass, 1 fail)', raw: jsTest },
     { name: 'go test (90 pass, 1 fail)', raw: goTest },
     { name: 'git log (30 commits)', raw: gitLog },
+    {
+      name: 'git clone (object transfer progress)',
+      raw: [
+        "Cloning into 'example'...",
+        'remote: Enumerating objects: 100, done.',
+        ...Array.from({ length: 100 }, (_, i) => `remote: Counting objects: ${i}% (${i}/100)`),
+        'remote: Counting objects: 100% (100/100), done.',
+        'remote: Total 100 (delta 0), reused 0 (delta 0)',
+        ...Array.from({ length: 100 }, (_, i) => `Receiving objects: ${i}% (${i}/100)`),
+        'Receiving objects: 100% (100/100), 32.00 KiB | 256.00 KiB/s, done.',
+      ].join('\n'),
+    },
     { name: 'git diff (1 hunk, wide context)', raw: diffLines },
     { name: 'eslint (45 clean, 2 issues)', raw: lintOut },
     { name: 'unity / dotnet (60 imports, 2 err)', raw: unityLog },
@@ -365,6 +474,10 @@ export function buildFixtures() {
     { name: 'zig test (50 pass, 1 error)', raw: zigRun },
     { name: 'cypress run (40 pass, 1 fail)', raw: cypressRun },
     { name: 'mix test (1800 pass, 1 fail)', raw: elixirRun },
+    { name: 'webpack build (25 assets, 1 error)', raw: webpackLog },
+    { name: 'k6 run (30 ticks, failed threshold)', raw: k6Log },
+    { name: 'dbt run (59 ok, 1 error)', raw: dbtLog },
+    { name: 'Terraform plan (40 refresh lines, replacement)', raw: terraformPlan },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
     { name: 'GitHub Actions (runner metadata, failed step)', raw: actionsLog },
     { name: 'Bazel build/test (progress chatter, 1 failed target)', raw: bazelLog },

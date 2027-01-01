@@ -9,6 +9,24 @@ export const JVM_BUILD_PROGRESS_RE =
 
 export const GH_ACTIONS_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z[ \t]/;
 
+export const PYTHON_TRACEBACK = 'Traceback (most recent call last):';
+export const PYTHON_FRAME_RE = /^  File "([^"]+)", line (\d+), in (.+)$/;
+
+// Resource/data addresses and exact pre-plan provider status lines.
+export const TERRAFORM_REFRESH_RE = /^[\w-]+(?:\[[^\]\n]*\])?(?:\.[\w-]+(?:\[[^\]\n]*\])?)+: (?:Refreshing state\.\.\.(?: \[id=.*\])?|Reading\.\.\.|Read complete after \d+(?:ms|s|m)(?:\d+s)?(?: \[id=.*\])?)$/;
+
+// Match only Git's numeric object-transfer progress, not arbitrary remote
+// messages or similarly prefixed errors. Completed phase rows are summaries.
+export const GIT_TRANSFER_PROGRESS_RE =
+  /^((?:remote: )?(?:(?:Counting|Compressing|Receiving|Writing) objects|Resolving deltas)):[ \t]+(?:100|\d{1,2})%[ \t]+\(\d+\/\d+\)(?:,[ \t]+[\d.]+[ \t]+(?:bytes|[KMGT]iB)(?:[ \t]+\|[ \t]+[\d.]+[ \t]+(?:bytes|[KMGT]iB)\/s)?)?(,[ \t]+done\.)?[ \t]*$/;
+
+function isGitTransfer(sample) {
+  const lines = sample.split(/\r\n|\n|\r/);
+  const phases = new Set(lines.map((line) => GIT_TRANSFER_PROGRESS_RE.exec(line)?.[1]).filter(Boolean));
+  return phases.size >= 2 || (phases.size >= 1 &&
+    lines.some((line) => /^(?:Cloning into '.+'\.\.\.|(?:remote: )?Enumerating objects: \d+, done\.|(?:remote: )?Total \d+ \(delta \d+\), reused \d+ \(delta \d+\)(?:, pack-reused \d+(?: \(from \d+\))?)?)[ \t]*$/.test(line)));
+}
+
 export function detectFormat(text) {
   const sample = text.slice(0, 12_000);
 
@@ -29,6 +47,8 @@ export function detectFormat(text) {
   ) {
     return 'git-status';
   }
+
+  if (isGitTransfer(sample)) return 'git-transfer';
 
   // Playwright / browser accessibility tree snapshots (`- role "label" [ref=e12]:`)
   if (
@@ -104,6 +124,37 @@ export function detectFormat(text) {
     return 'gh-actions';
   }
 
+  // webpack stats output and esbuild bundle summaries. The banner, or asset rows together with module
+  // groups, must be present so ordinary build logs stay `build`.
+  if (
+    /^webpack \d+\.\d+\.\d+ compiled /m.test(sample) ||
+    (/^asset \S+ [\d.]+ (?:bytes|[KMG]iB)\b/m.test(sample) &&
+      /^(?:cacheable modules|runtime modules|orphan modules|modules by path) /m.test(sample)) ||
+    (/^\s*⚡ Done in \d+ms/m.test(sample) && /^\s+\S+\s+[\d.]+[kmg]?b\s*$/im.test(sample))
+  ) {
+    return 'bundler';
+  }
+
+  // k6 run: the `running (..), n/m VUs` ticks, the scenarios block or the http_req_* summary metrics; wrk:
+  // its `Running Ns test @ url` banner with the thread stats
+  if (
+    /^running \([\d.ms]+\), \d+\/\d+ VUs/m.test(sample) ||
+    (/^\s*scenarios: \(/m.test(sample) && /^\s*execution: /m.test(sample)) ||
+    /^\s*http_req_duration\.{2,}:/m.test(sample) ||
+    (/^Running \d+[smh] test @ /m.test(sample) && /^\s+Thread Stats /m.test(sample))
+  ) {
+    return 'load-test';
+  }
+
+  // dbt run / dbt test: the `Running with dbt=` banner, `n of m OK|PASS|...` rows, or the final Done line
+  if (
+    /^(?:\d{2}:\d{2}:\d{2}\s+)?Running with dbt=/m.test(sample) ||
+    /^(?:\d{2}:\d{2}:\d{2}\s+)?Done\. PASS=\d+ WARN=\d+ ERROR=\d+/m.test(sample) ||
+    (sample.match(/^(?:\d{2}:\d{2}:\d{2}\s+)?\d+ of \d+ (?:START|OK|PASS|WARN|FAIL|ERROR|SKIP)\b/gm) || []).length >= 3
+  ) {
+    return 'dbt';
+  }
+
   // Bazel build/test logs: action progress, INFO banners or test results. Checked
   // before the search heuristic: Bazel compiler diagnostics look like `path:line:col`.
   const bazelProgress = /^\[\d[\d,]* \/ [\d,]+\] /m.test(sample) ||
@@ -114,6 +165,14 @@ export function detectFormat(text) {
     /^Executed \d+ out of \d+ tests?/m.test(sample);
   if ([bazelProgress, bazelBanner, bazelTest].filter(Boolean).length >= 2) {
     return 'bazel';
+  }
+
+  // Terraform and OpenTofu share human-readable plan output. The introduction
+  // and numeric summary are distinctive; do not match generic "Plan:" headings.
+  if (/^(?:Terraform|OpenTofu) (?:used the selected providers|will perform the following actions|planned the following actions|has compared your real infrastructure|encountered an error while generating this plan)\b/m.test(sample) ||
+      /^Plan: \d+ to add, \d+ to change, \d+ to destroy\.$/m.test(sample) ||
+      sample.split("\n").filter((line) => TERRAFORM_REFRESH_RE.test(line)).length >= 2) {
+    return 'terraform';
   }
 
   // Semgrep / Bandit security scan output
@@ -144,6 +203,12 @@ export function detectFormat(text) {
     /short test summary info/i.test(sample)
   ) {
     return 'pytest';
+  }
+
+  // Require a frame immediately after the header. Pytest owns its embedded traces.
+  if (sample.includes(PYTHON_TRACEBACK) && sample.split('\n').some((line, i, lines) =>
+    line === PYTHON_TRACEBACK && PYTHON_FRAME_RE.test(lines[i + 1]))) {
+    return 'python-traceback';
   }
 
   if (

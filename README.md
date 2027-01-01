@@ -35,9 +35,49 @@ slim-ctx update            # check GitHub and update to the latest commit
 
 You can also pipe straight into it: `docker logs api --tail 500 | slim-ctx`.
 
+## Shell tab completion
+
+The CLI can print a static completion script for Bash, Zsh, Fish or PowerShell.
+Run the line for your shell to enable completions for this session:
+
+```bash
+# Bash
+source <(slim-ctx completions bash)
+
+# Zsh (after compinit)
+source <(slim-ctx completions zsh)
+```
+
+```fish
+slim-ctx completions fish | source
+```
+
+```powershell
+slim-ctx completions pwsh > slim-ctx-completions.ps1
+. ./slim-ctx-completions.ps1
+```
+
+To keep completions across sessions, save the script and source it from your
+shell's startup configuration. Generation only prints the script; it does not
+edit your shell configuration or run the command being completed.
+
+## Redacting credentials
+
+Run `slim-ctx --redact -- npm test` or pipe logs into `slim-ctx --redact`. Set `redact: true` in the options to `compressOutput` or the arguments to the MCP tools `run_slim`, `compress_text` and `compress_file`. The default is off.
+
+Filtering strips ANSI styling and replaces common bearer tokens, GitHub tokens, `sk-` keys, AWS `AKIA` access key IDs and `password=`, `secret=` or `api_key=` values with `[REDACTED]`. This happens before compression and before saving to `last-run.txt` or the MCP history. It also applies with `--raw`.
+
+This is best-effort filtering. Short or unfamiliar keys, encoded secrets and multiline values may remain. It does not rewrite source files, command arguments passed to the shell or earlier history. Inspect sensitive logs before sharing them.
+
 ## Supported outputs
 
-`pytest` · `cargo test` · `vitest` · `jest` · `node --test` · Playwright test runner · Cypress · `zig build` / `zig test` · Elixir `mix` / ExUnit · `curl -v` · `go test` · `tsc` · `eslint` · `ruff` · `unity` / `dotnet` · `roblox` · `git log` · `git diff` · `git status` · `rg`/`grep` · Playwright snapshots · build logs · Docker build logs · GitHub Actions logs (`gh-actions`) · Bazel build/test logs (`bazel`) · NDJSON logs · timestamped logs
+`pytest` · Python tracebacks (`python-traceback`) · `cargo test` · `vitest` · `jest` · `node --test` · Playwright test runner · Cypress · `zig build` / `zig test` · Elixir `mix` / ExUnit · `curl -v` · `go test` · `tsc` · `eslint` · `ruff` · `unity` / `dotnet` · `roblox` · `git log` · `git diff` · `git status` · `git clone/fetch/push --progress` · `rg`/`grep` · Playwright snapshots · build logs · Docker build logs · GitHub Actions logs (`gh-actions`) · Bazel build/test logs (`bazel`) · webpack and esbuild output (`bundler`) · k6 and wrk load tests (`load-test`) · dbt run and test (`dbt`) · Terraform/OpenTofu plans (`terraform`) · Semgrep/Bandit (`security-scan`) · NDJSON logs · timestamped logs
+
+In Python tracebacks, runs of four or more consecutive `site-packages` or `dist-packages` frames keep the first and last calls in full, summarizing the middle calls on one line.
+
+Git transfer compression folds numeric object progress while retaining final phase summaries, remote messages, rejected refs and diagnostics.
+
+Terraform/OpenTofu plan compression folds known refresh/read status and simple unchanged attributes in in-place updates. Resource actions, sensitive notices, and diagnostics remain intact even with a token budget or quiet-on-pass option.
 
 GitHub Actions compression strips transport timestamps and folds only recognized clean runner metadata; custom, incomplete, nested and diagnostic groups remain readable.
 
@@ -85,16 +125,19 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 <summary>All CLI flags</summary>
 
 ```text
--f, --format <fmt>   auto | pytest | cargo-test | js-test | playwright-test | cypress | zig | elixir | curl-verbose | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | bazel | json-lines | generic
+-f, --format <fmt>   auto | pytest | python-traceback | cargo-test | js-test | playwright-test | cypress | zig | elixir | curl-verbose | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | git-transfer | search | snapshot | build | docker-build | gh-actions | bazel | bundler | load-test | dbt | terraform | security-scan | json-lines | generic
 --max-lines <n>      Soft line cap for generic fallback (default: 120)
 --max-tokens <n>     Soft token cap for output, preserving diagnostics and summaries
+--timeout <ms>       Wrapped command timeout in milliseconds (default: 120000, 0 disables)
 --file <path>        Compress a log file instead of a command or stdin (reads only the tail)
 --tail-lines <n>     With --file: number of trailing lines to read (default: 4000)
 --context <n>        Unchanged lines kept around git diff hunks (default: 2)
 --keep-pattern <re>  Always keep raw lines matching this regex (repeatable)
+--drop-pattern <re>  Drop raw lines matching this regex, except error lines (repeatable)
 --no-stats           Omit the token-savings header line
 --stats-only         Print only the token-savings line (with --json: stats without the output)
 --json               Output structured JSON { format, output, stats, exitCode }
+--redact             Mask common secrets before compression and storage
 --raw                Pass output through uncompressed
 --since <days>       Show stats for the last N UTC days including today. Older lifetime totals have no daily history.
 --format <fmt>       With stats, show totals and daily buckets for one output format.
@@ -107,6 +150,10 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 --mcp                Start stdio MCP server
 ```
 </details>
+
+Use `slim-ctx --timeout 300000 -- npm test` to allow five minutes for a test run.
+The timeout must be a whole number from 0 to 2147483647 milliseconds. A timeout
+returns exit code 124. Use `--timeout 0` to disable the timer.
 
 Use `slim-ctx --max-tokens 500 -- npm test` to limit the compressed body to about
 500 tokens (estimated at four characters per token). The stats header stays

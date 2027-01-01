@@ -4,9 +4,20 @@
  * every error, warning, stack trace header, file path, line number, and summary.
  */
 
-import { detectFormat, isFormatterCheck, JVM_BUILD_PROGRESS_RE, GH_ACTIONS_TIMESTAMP_RE } from './detect.js';
+import {
+  detectFormat, isFormatterCheck, JVM_BUILD_PROGRESS_RE, GH_ACTIONS_TIMESTAMP_RE,
+  PYTHON_TRACEBACK, PYTHON_FRAME_RE, GIT_TRANSFER_PROGRESS_RE, TERRAFORM_REFRESH_RE,
+} from './detect.js';
 
 const ANSI_RE = /\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\)|[@-Z\\-_])/g;
+
+/** Best-effort filtering before compression, truncation or history storage. */
+export function redactSecrets(text) {
+  return String(text ?? '').replace(ANSI_RE, '')
+    .replace(/(\bBearer[ \t]+)[a-z0-9._~+/-]+=*/gi, '$1[REDACTED]')
+    .replace(/\b(?:(?:ghp_|github_pat_|sk-)[A-Za-z0-9_-]{16,}|AKIA[A-Z0-9]{16}\b)/g, '[REDACTED]')
+    .replace(/(\b(?:password|secret|api_key)[ \t]*=[ \t]*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,;&]+)/gi, '$1[REDACTED]');
+}
 
 const ERROR_LINE_RE =
   /\b(error|err|fail|failed|failure|exception|traceback|panic|panicked|fatal|assertionerror|syntaxerror|typeerror|referenceerror|segfault|not ok|error\[e\d+\]|error ts\d+|caused by)\b/i;
@@ -177,6 +188,174 @@ function compressBazel(lines) {
     }
     flush();
     out.push(line);
+  }
+  flush();
+  return out;
+}
+
+function compressPythonTracebacks(lines) {
+  if (!lines.includes(PYTHON_TRACEBACK)) return lines;
+  const out = [];
+  let inTraceback = false;
+  const run = [];
+  const flush = () => {
+    // Keep both ends in full, including the source of the innermost call.
+    if (run.length >= 4) {
+      const refs = run.slice(1, -1).map((frame) => frame.ref);
+      out.push(...run[0].raw);
+      out.push(`  ... (${refs.length} library frames) ${refs.join(' -> ')}`);
+      out.push(...run.at(-1).raw);
+    } else {
+      for (const frame of run) out.push(...frame.raw);
+    }
+    run.length = 0;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const frame = inTraceback && PYTHON_FRAME_RE.exec(lines[i]);
+    if (!frame) {
+      flush();
+      inTraceback = lines[i] === PYTHON_TRACEBACK;
+      out.push(lines[i]);
+      continue;
+    }
+
+    const [, file, line, name] = frame;
+    const raw = [lines[i]];
+    // A frame can include a source line and a Python 3.11+ caret range.
+    if (/^    \S/.test(lines[i + 1])) {
+      raw.push(lines[++i]);
+      if (/^    [ ~^]*[~^]$/.test(lines[i + 1])) raw.push(lines[++i]);
+    }
+    const source = raw[1] || '';
+    const diagnostic = isDiagnosticOrSummary(source, i, lines) || /Warning\b|\bexit(?:ed)?\b/i.test(source);
+    if (!diagnostic && /(?:^|[\\/])(?:site|dist)-packages[\\/]/.test(file)) {
+      run.push({ raw, ref: `${file}:${line} in ${name}` });
+    } else {
+      flush();
+      out.push(...raw);
+    }
+  }
+  flush();
+  return out;
+}
+
+function compressTerraform(lines) {
+  // Only fold recognizable pre-plan refresh/read status and plain scalar
+  // unchanged attributes in in-place resource updates. Keep nested and
+  // multiline values, action lines, resource identity and diagnostics intact.
+  const update = /^  ~ resource "[^"]+" "[^"]+" \{$/;
+  const scalar = /^ {8}([\w-]+)\s*=\s*(?:"[^"\\/:]*"|true|false|null|-?\d+(?:\.\d+)?)\s*$/;
+  const important = (line) => ERROR_LINE_RE.test(line) ||
+    /\b(?:warn(?:ing)?|sensitiv\w*|secret\w*|token\w*|password\w*)\b/i.test(line);
+  const identity = /(?:^|_)(?:id|name|arn|path|key|address|type)(?:_|$)/i;
+
+  const out = [];
+  let prePlan = true;
+  let inUpdate = false;
+  let heredocEnd = null;
+  let framedDiagnostic = false;
+  let plainDiagnostic = false;
+  let pending = [];
+  let pendingKind = '';
+  const flush = () => {
+    if (pending.length) {
+      const marker = `... (${pending.length} Terraform ${pendingKind} lines omitted)`;
+      if (marker.length < pending.join('\n').length) out.push(marker);
+      else out.push(...pending);
+      pending = [];
+      pendingKind = '';
+    }
+  };
+  const fold = (line, kind) => {
+    if (pendingKind !== kind) flush();
+    pendingKind = kind;
+    pending.push(line);
+  };
+
+  for (const line of lines) {
+    if (heredocEnd !== null) {
+      flush();
+      out.push(line);
+      if (line.trim().replace(/^[+~-]\s+/, '') === heredocEnd) heredocEnd = null;
+      continue;
+    }
+    if (/^\s*╷/.test(line)) framedDiagnostic = true;
+    if (/^\s*(?:Error|Warning):/.test(line)) plainDiagnostic = true;
+    if (framedDiagnostic || plainDiagnostic || /^\s*│/.test(line)) {
+      flush();
+      out.push(line);
+      if (/^\s*╵/.test(line)) framedDiagnostic = false;
+      continue;
+    }
+    if (/^(?:Terraform|OpenTofu) (?:used|will perform|planned|has compared|encountered)\b/.test(line) ||
+        /^\s*#\s|^\s*[+~-]+\/?[+~-]*\s+(?:resource|data)\b|^Plan:/.test(line)) prePlan = false;
+    if (update.test(line)) {
+      inUpdate = true;
+    } else if (/^ {4}\}\s*$/.test(line) || /^\s*#\s+\S+\s+(?:will be|must be)/.test(line)) {
+      inUpdate = false;
+    }
+    // A heredoc can contain text that looks like an unchanged attribute.
+    // Do not interpret any body line until its end marker.
+    const opener = /<<-?\s*([A-Za-z_][\w-]*)\s*$/.exec(line);
+    if (opener) heredocEnd = opener[1];
+    const attr = inUpdate && heredocEnd === null && scalar.exec(line);
+    if (prePlan && TERRAFORM_REFRESH_RE.test(line) && !important(line)) {
+      fold(line, 'refresh/read');
+    } else if (attr && !identity.test(attr[1]) && !important(line)) {
+      fold(line, 'unchanged attribute');
+    } else {
+      flush();
+      out.push(line);
+    }
+  }
+  flush();
+  return out;
+}
+
+// dbt run / dbt test: fold the START, OK and PASS rows. ERROR, FAIL and WARN rows, compiled SQL paths, database
+// errors and the final `Done. PASS=.. WARN=.. ERROR=..` line stay.
+const DBT_PASS_RE = /^(?:\d{2}:\d{2}:\d{2}\s+)?\d+ of \d+ (?:START|OK|PASS)\b/;
+
+function compressDbt(lines) {
+  const out = [];
+  let omitted = 0;
+  const flush = () => {
+    if (omitted > 0) {
+      out.push(`... (${omitted} START and passing model/test rows omitted)`);
+      omitted = 0;
+    }
+  };
+  for (const line of lines) {
+    if (DBT_PASS_RE.test(line)) {
+      omitted += 1;
+      continue;
+    }
+    flush();
+    out.push(line);
+  }
+  flush();
+  return out;
+}
+
+function compressGitTransfer(lines) {
+  // Retain each phase's last observed progress (even if the transfer stopped)
+  // and every completed summary. Exact matching keeps custom remote output.
+  let omitted = 0;
+  const out = [];
+  const flush = () => {
+    if (omitted) out.push(`... (${omitted} Git transfer progress lines omitted)`);
+    omitted = 0;
+  };
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = GIT_TRANSFER_PROGRESS_RE.exec(lines[i]);
+    const next = GIT_TRANSFER_PROGRESS_RE.exec(lines[i + 1] ?? '');
+    if (match && !match[2] && next?.[1] === match[1]) {
+      omitted += 1;
+      continue;
+    }
+    flush();
+    out.push(lines[i]);
   }
   flush();
   return out;
@@ -503,6 +682,68 @@ function compressElixir(lines) {
   };
   for (const line of lines) {
     if (ELIXIR_NOISE_RE.test(line) || /^\.+\s*$/.test(line)) {
+      omitted += 1;
+      continue;
+    }
+    flush();
+    out.push(line);
+  }
+  flush();
+  return out;
+}
+
+// webpack / esbuild: fold clean asset rows, module trees and esbuild size rows. ERROR/WARNING blocks, module
+// paths with positions, and the compiled/Done summary stay.
+const BUNDLER_FOLD_RES = [
+  /^asset \S+ [\d.]+ (?:bytes|[KMG]iB) \[(?:emitted|compared for emit|cached)\].*$/,
+  /^\s*(?:runtime|cacheable|orphan|built|code generated|javascript|css|asset|dependent) modules [\d.]+ (?:bytes|[KMG]iB).*$/,
+  /^\s*modules by (?:path|extension|mime type) \S+.*$/,
+  /^\s*(?:\.{1,2}\/|\(webpack\)|webpack\/|external )\S*(?: [\d.]+ (?:bytes|[KMG]iB))? \[(?:built|code generated|optional|cached|orphan)\](?: \[(?:built|code generated|cached|orphan)\])*\s*$/,
+  /^\s+[^\s│]+\s+[\d.]+[kmg]?b\s*$/i,
+];
+
+function compressBundler(lines) {
+  const out = [];
+  let omitted = 0;
+  const flush = () => {
+    if (omitted > 0) {
+      out.push(`... (${omitted} asset and module lines omitted)`);
+      omitted = 0;
+    }
+  };
+  for (const line of lines) {
+    if (!ERROR_LINE_RE.test(line) && BUNDLER_FOLD_RES.some((re) => re.test(line))) {
+      omitted += 1;
+      continue;
+    }
+    flush();
+    out.push(line);
+  }
+  flush();
+  return out;
+}
+
+// k6 / wrk load tests: fold the ASCII logo, the per-second `running (...)` ticks and progress bars, and the
+// passing `✓` check rows. Startup config, failed checks and thresholds (`✗`), the metrics summary, error
+// lines and the final tick stay.
+const K6_LOGO_RE = /^[\s/\\|_‾()]{6,}(?:\.io)?\s*$/;
+const K6_TICK_RE = /^running \([\d.ms]+\), (?!0+\/)\d+\/\d+ VUs/;
+const K6_BAR_RE = /^\S+\s+\[\s*(?!100%)\d+%\s*\]/;
+
+function compressLoadTest(lines) {
+  const out = [];
+  let omitted = 0;
+  const flush = () => {
+    if (omitted > 0) {
+      out.push(`... (${omitted} progress and passing check lines omitted)`);
+      omitted = 0;
+    }
+  };
+  for (const line of lines) {
+    const fold =
+      !ERROR_LINE_RE.test(line) &&
+      (K6_LOGO_RE.test(line) || K6_TICK_RE.test(line) || K6_BAR_RE.test(line) || /^\s{2,}✓ (?!')/.test(line));
+    if (fold) {
       omitted += 1;
       continue;
     }
@@ -1258,6 +1499,13 @@ function applyTokenBudget(lines, maxTokens) {
   // Reserve diagnostics first. Charge each line for its following newline,
   // with one extra character because the final line has no terminator.
   const keep = lines.map(isDiagnosticOrSummary);
+  // Keep the entire compressed stack and the exception after its last frame,
+  // including exceptions like KeyboardInterrupt that lack an Error suffix.
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i] !== PYTHON_TRACEBACK || !PYTHON_FRAME_RE.test(lines[i + 1])) continue;
+    while (lines[i + 1]?.startsWith('  ')) keep[++i] = true;
+    if (i + 1 < lines.length) keep[i + 1] = true;
+  }
   let remaining = maxTokens * CHARS_PER_TOKEN + 1;
   for (let i = 0; i < lines.length; i += 1) {
     if (keep[i]) remaining -= lines[i].length + 1;
@@ -1317,12 +1565,13 @@ function compressGeneric(lines, maxLines, preserveDiagnostics) {
 }
 
 /**
- * Compile `keepPatterns` (regular expressions, or strings used as patterns) and throw a clear error for an
+ * Compile `keepPatterns` or `dropPatterns` (regular expressions, or strings used as patterns) and throw a clear error for an
  * invalid one.
  * @param {Array<string|RegExp>} [patterns]
+ * @param {string} [label] Name used in the error message
  * @returns {RegExp[]}
  */
-export function compileKeepPatterns(patterns = []) {
+export function compileKeepPatterns(patterns = [], label = 'keep pattern') {
   return patterns.map((pattern) => {
     try {
       // Drop g and y: their lastIndex state would make repeated test() calls skip lines
@@ -1330,7 +1579,7 @@ export function compileKeepPatterns(patterns = []) {
         ? new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, ''))
         : new RegExp(String(pattern));
     } catch (error) {
-      throw new SyntaxError(`Invalid keep pattern ${JSON.stringify(String(pattern))}: ${error.message}`);
+      throw new SyntaxError(`Invalid ${label} ${JSON.stringify(String(pattern))}: ${error.message}`);
     }
   });
 }
@@ -1344,9 +1593,12 @@ export function compileKeepPatterns(patterns = []) {
  * @param {number} [options.maxLines] Soft cap for generic fallback (default 120)
  * @param {number} [options.maxTokens] Soft token cap, with diagnostics and summaries taking priority
  * @param {number} [options.contextLines] Context lines kept around git diffs (default 2)
+ * @param {boolean} [options.redact] Scrub common secrets before compression
  * @param {boolean} [options.quietOnPass] Keep only the concise summary for clean exit-code 0 output
  * @param {number|null} [options.exitCode] Command exit code used by quiet-on-pass
  * @param {Array<string|RegExp>} [options.keepPatterns] Raw lines matching any pattern always stay in the output
+ * @param {Array<string|RegExp>} [options.dropPatterns] Raw lines matching any pattern are removed before compression,
+ *   except lines that look like errors or match keepPatterns
  */
 export function compressOutput(rawText, options = {}) {
   const { maxTokens } = options;
@@ -1354,17 +1606,37 @@ export function compressOutput(rawText, options = {}) {
     throw new RangeError('maxTokens must be a positive integer');
   }
   const keepRegexes = compileKeepPatterns(options.keepPatterns);
-  const raw = String(rawText ?? '');
+  const dropRegexes = compileKeepPatterns(options.dropPatterns, 'drop pattern');
+  const raw = options.redact === true ? redactSecrets(rawText) : String(rawText ?? '');
   const cleaned = cleanTerminalText(raw);
-  const rawLines = cleaned.split('\n');
-  const format = options.format && options.format !== 'auto' ? options.format : detectFormat(cleaned);
+  let format = options.format && options.format !== 'auto' ? options.format : detectFormat(cleaned);
+  // Git progress uses standalone CR updates; exposing segments only in this
+  // format prevents a progress update from swallowing an intervening diagnostic.
+  const transferText = raw.replace(/\r(?!\n)/g, '\n');
+  if ((!options.format || options.format === 'auto') && format === 'generic' &&
+      detectFormat(cleanTerminalText(transferText)) === 'git-transfer') format = 'git-transfer';
+  const allLines = (format === 'git-transfer' ? cleanTerminalText(transferText) : cleaned).split('\n');
+  // Error-looking lines and lines that match a keep pattern are never dropped
+  const rawLines =
+    dropRegexes.length === 0
+      ? allLines
+      : allLines.filter(
+          (line) =>
+            ERROR_LINE_RE.test(line) ||
+            keepRegexes.some((regex) => regex.test(line)) ||
+            !dropRegexes.some((regex) => regex.test(line)),
+        );
+  const droppedCount = allLines.length - rawLines.length;
   const maxLines = options.maxLines ?? 120;
   const contextLines = options.contextLines ?? 2;
 
   let resultLines;
   switch (format) {
     case 'pytest':
-      resultLines = compressPytest(rawLines);
+      resultLines = compressPythonTracebacks(compressPytest(rawLines));
+      break;
+    case 'python-traceback':
+      resultLines = compressPythonTracebacks(rawLines);
       break;
     case 'cargo-test':
       resultLines = compressCargoTest(rawLines);
@@ -1387,8 +1659,20 @@ export function compressOutput(rawText, options = {}) {
     case 'elixir':
       resultLines = compressElixir(rawLines);
       break;
+    case 'bundler':
+      resultLines = compressBundler(rawLines);
+      break;
+    case 'load-test':
+      resultLines = compressLoadTest(rawLines);
+      break;
+    case 'dbt':
+      resultLines = compressDbt(rawLines);
+      break;
     case 'git-diff':
       resultLines = compressGitDiff(rawLines, contextLines);
+      break;
+    case 'git-transfer':
+      resultLines = compressGitTransfer(rawLines);
       break;
     case 'git-status':
       resultLines = compressGitStatus(rawLines);
@@ -1420,6 +1704,9 @@ export function compressOutput(rawText, options = {}) {
     case 'docker-build':
       resultLines = compressDockerBuild(rawLines);
       break;
+    case 'terraform':
+      resultLines = compressTerraform(rawLines);
+      break;
     case 'bazel':
       resultLines = compressBazel(rawLines);
       break;
@@ -1437,22 +1724,29 @@ export function compressOutput(rawText, options = {}) {
       break;
   }
 
-  // Repeated GitHub workflow annotations are separate diagnostics.
-  if (format !== 'gh-actions') resultLines = collapseConsecutiveDuplicates(resultLines);
+  if (droppedCount > 0) {
+    resultLines = [`... (${droppedCount} line${droppedCount === 1 ? '' : 's'} dropped by drop-pattern)`, ...resultLines];
+  }
+
+  // Repeat diagnostic and action lines verbatim in GitHub, Git transfer and Terraform output.
+  if (format !== 'gh-actions' && format !== 'git-transfer' && format !== 'terraform') {
+    resultLines = collapseConsecutiveDuplicates(resultLines);
+  }
 
   // Strip consecutive blank lines
   const finalLines = [];
   let lastBlank = false;
   for (const line of resultLines) {
     const isBlank = line.trim().length === 0;
-    if (isBlank && lastBlank) continue;
+    if (isBlank && lastBlank && format !== 'terraform') continue;
     finalLines.push(line);
     lastBlank = isBlank;
   }
 
-  const budgetedLines = maxTokens === undefined ? finalLines : applyTokenBudget(finalLines, maxTokens);
+  // Terraform reductions must never hide planned destructive actions or diagnostic context.
+  const budgetedLines = maxTokens === undefined || format === 'terraform' ? finalLines : applyTokenBudget(finalLines, maxTokens);
   let output = budgetedLines.join('\n').trim();
-  if (options.quietOnPass && options.exitCode === 0 && output) {
+  if (options.quietOnPass && options.exitCode === 0 && output && format !== 'terraform') {
     const nonEmpty = budgetedLines.filter((line) => line.trim().length > 0);
     const summary = nonEmpty.at(-1);
     const hasDiagnostic = nonEmpty
@@ -1488,7 +1782,7 @@ export function compressOutput(rawText, options = {}) {
     format,
     output,
     stats: {
-      rawLines: rawLines.length,
+      rawLines: allLines.length,
       slimLines: budgetedLines.length,
       rawBytes: utf8Bytes(raw),
       slimBytes: utf8Bytes(output),

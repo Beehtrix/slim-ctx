@@ -249,3 +249,23 @@ test('expand_output listRuns lists buffered runs without returning raw text', as
   });
   assert.match(expanded.result.content[0].text, /ERROR: third line/);
 });
+
+test('redacted runs keep credentials out of MCP results, history and labels', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slim-redact-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'log.txt');
+  const text = 'ERROR secret=fake-value';
+  fs.writeFileSync(file, text);
+  const call = async (name, args) => (await handleRpcMessage({
+    jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args },
+  })).result.content[0].text;
+  for (const [name, args] of [
+    ['compress_text', { text }], ['compress_file', { path: file }], ['run_slim', { command: 'echo ' + text }],
+  ]) {
+    const out = await call(name, { ...args, redact: true });
+    assert.match(out, /secret=\[REDACTED\]/);
+    const expanded = await call('expand_output', { query: 'ERROR' });
+    assert.match(expanded, /secret=\[REDACTED\]/);
+    assert.doesNotMatch(out + expanded + await call('expand_output', { listRuns: true }), /fake-value/);
+  }
+});
