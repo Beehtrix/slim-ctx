@@ -51,6 +51,25 @@ export function detectFormat(text) {
     return 'docker-build';
   }
 
+  // Playwright test runner (list/line reporters). The banner or several
+  // numbered `›` result lines must be present so other `✓` output stays js-test.
+  if (
+    /^Running \d+ tests? using \d+ workers?\s*$/m.test(sample) ||
+    (sample.match(/^\s*(?:[✓✔✘×±-]\s+\d+\s|\[\d+\/\d+\]\s).*›/gm) || []).length >= 3
+  ) {
+    return 'playwright-test';
+  }
+
+  // `curl -v` / `curl -i`: connection chatter (`* `) must appear with both a
+  // request (`> METHOD path HTTP/x`) and a response (`< HTTP/x`) marker.
+  if (
+    (sample.match(/^\* /gm) || []).length >= 2 &&
+    /^> [A-Z]+ \S+ HTTP\/\d/m.test(sample) &&
+    /^< HTTP\/\d/m.test(sample)
+  ) {
+    return 'curl-verbose';
+  }
+
   // The runner prefixes exported logs with UTC timestamps and workflow markers.
   // A timestamp alone would also match ordinary application logs.
   const actionMarker = /^##\[(?:group|endgroup|error|warning|notice|debug)\]/i;
@@ -58,6 +77,18 @@ export function detectFormat(text) {
     GH_ACTIONS_TIMESTAMP_RE.test(line) && actionMarker.test(line.replace(GH_ACTIONS_TIMESTAMP_RE, ''))) ||
     (/^##\[group\]/m.test(sample) && /^##\[endgroup\]/m.test(sample))) {
     return 'gh-actions';
+  }
+
+  // Bazel build/test logs: action progress, INFO banners or test results. Checked
+  // before the search heuristic: Bazel compiler diagnostics look like `path:line:col`.
+  const bazelProgress = /^\[\d[\d,]* \/ [\d,]+\] /m.test(sample) ||
+    /^(?:Loading|Analyzing): .+$/m.test(sample);
+  const bazelBanner = /^(?:INFO|WARNING|ERROR): (?:Analyzed (?:target|targets|\d+)|Found \d+ targets?|Build completed|Build did NOT complete|Elapsed time:|There were \d+|From |Running command line|Build options)/m.test(sample);
+  const bazelTest = /^\/\/\S+:\S+\s+(?:\(cached\)\s+)?(?:PASSED|FAILED|TIMEOUT|NO STATUS)/m.test(sample) ||
+    /^(?:FAIL|ERROR): \/\/\S+:\S+/m.test(sample) ||
+    /^Executed \d+ out of \d+ tests?/m.test(sample);
+  if ([bazelProgress, bazelBanner, bazelTest].filter(Boolean).length >= 2) {
+    return 'bazel';
   }
 
   // Broad grep / rg / findstr output with repeated `path:line:text` lines (skip ISO timestamps!)

@@ -225,6 +225,64 @@ export function buildFixtures() {
     'Job completed: failure',
   ].map((line, i) => `2026-12-29T06:24:13.${String(i).padStart(9, '0')}Z ${line}`).join('\n');
 
+  // 14. Bazel build/test run with progress chatter and one failing test target.
+  const bazelLog = [
+    'Loading: 0 packages loaded',
+    'Loading: 12 packages loaded',
+    'Analyzing: target //app:server (25 packages loaded, 140 targets configured)',
+    ...Array.from({ length: 40 }, (_, i) => `[${i + 1},200 / 2,400] [Prepa] Compiling app/service_${i}.cc`),
+    'INFO: Analyzed target //app:server (32 packages loaded, 210 targets configured).',
+    'INFO: Found 2 targets and 1 test target...',
+    'WARNING: /home/dev/app/BUILD:14:11: in cc_library rule //app:core: unused dependency //lib:legacy',
+    'INFO: From Compiling app/service_7.cc:',
+    'app/service_7.cc:42:9: warning: unused variable legacyCount [-Wunused-variable]',
+    '[2,401 / 2,402] Testing //app:tests',
+    '//app:util_tests (cached) PASSED in 0.4s',
+    '//app:server_tests PASSED in 1.8s',
+    '==================== Test output for //app:core_tests:',
+    'FAIL: //app:core_tests (see /home/dev/.cache/bazel/_bazel_dev/out/execroot/app/bazel-out/k8-fastbuild/testlogs/app/core_tests/test.log)',
+    '//app:core_tests FAILED in 2.3s',
+    'Executed 2 out of 3 tests: 2 tests pass and 1 fails locally.',
+    'INFO: Elapsed time: 18.452s, Critical Path: 12.31s',
+    'INFO: 120 processes: 40 internal, 80 linux-sandbox.',
+    'FAILED: Build did NOT complete successfully (45 packages loaded, 210 targets configured)',
+  ].join('\n');
+
+  // Playwright list reporter with one failure.
+  const playwrightRun = [
+    'Running 62 tests using 4 workers',
+    ...Array.from({ length: 60 }, (_, i) => `  ✓  ${i + 1} [chromium] › tests/app.spec.ts:${i + 3}:5 › case ${i} (${(i % 9) + 1}.2s)`),
+    '  ✘  61 [chromium] › tests/app.spec.ts:300:5 › login fails (5.0s)',
+    '  1) [chromium] › tests/app.spec.ts:300:5 › login fails',
+    '    Error: expect(received).toBe(expected)',
+    '    Expected: "Welcome"',
+    '    Received: "Sign in"',
+    '      at tests/app.spec.ts:302:31',
+    '  1 failed',
+    '  61 passed (41.0s)',
+  ].join('\n');
+
+  // curl -v against a rate-limited API.
+  const curlVerbose = [
+    '*   Trying 93.184.216.34:443...',
+    '* Connected to api.example.com (93.184.216.34) port 443',
+    ...Array.from({ length: 12 }, (_, i) => `* TLSv1.3 (OUT), TLS handshake, step ${i} (${i}):`),
+    '* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384',
+    '> GET /v1/items HTTP/2',
+    '> Host: api.example.com',
+    '> User-Agent: curl/8.4.0',
+    '> Accept: */*',
+    '>',
+    '< HTTP/2 429',
+    '< content-type: application/json',
+    '< retry-after: 30',
+    '< server: nginx',
+    '< date: Fri, 01 Jan 2027 00:00:00 GMT',
+    '<',
+    '{"error":"rate limited"}',
+    '* Connection #0 to host api.example.com left intact',
+  ].join('\n');
+
   return [
     { name: 'pytest (120 pass, 1 fail)', raw: pytest },
     { name: 'cargo test (55 build, 140 pass, 1 fail)', raw: cargoTest },
@@ -246,8 +304,12 @@ export function buildFixtures() {
     },
 
     { name: 'Docker build (60 transfers)', raw: dockerBuild },
+    { name: 'Playwright test (60 pass, 1 fail)', raw: playwrightRun },
+
+    { name: 'curl -v (429 response)', raw: curlVerbose },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
     { name: 'GitHub Actions (runner metadata, failed step)', raw: actionsLog },
+    { name: 'Bazel build/test (progress chatter, 1 failed target)', raw: bazelLog },
   ];
 }
 
