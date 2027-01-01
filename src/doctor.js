@@ -41,6 +41,25 @@ function checkPathStatus({ env = process.env, platform = process.platform } = {}
   return { issues };
 }
 
+// A malformed config is reported by name and position only. The parser's own message can quote part of the
+// file, and MCP configs often hold tokens, so it is never passed on.
+const INVALID_JSON_HINT = 'fix the syntax (for example a trailing comma or a missing quote) or remove the file, then run `slim-ctx init`';
+
+function describeTool(r) {
+  const invalidJson = r.action === 'error' && /^Invalid JSON/.test(r.message || '');
+  const position = invalidJson ? /\(line (\d+) column (\d+)\)/.exec(r.message) : null;
+  return {
+    id: r.id,
+    name: r.name,
+    status: r.action === 'unchanged' ? 'configured' : r.action === 'error' ? 'error' : 'detected-not-added',
+    configStatus: invalidJson ? 'invalid-json' : r.action === 'error' ? 'error' : 'ok',
+    path: r.path,
+    message: invalidJson
+      ? `Invalid JSON${position ? ` at line ${position[1]}, column ${position[2]}` : ''}; left untouched. To fix: ${INVALID_JSON_HINT}`
+      : r.message || null,
+  };
+}
+
 export function runDoctor({ envOpts = {} } = {}) {
   const env = envOpts.env || process.env;
   const platform = envOpts.platform || process.platform;
@@ -72,13 +91,7 @@ export function runDoctor({ envOpts = {} } = {}) {
     },
     lastRun,
     pathIssues: pathStatus.issues,
-    tools: dry.results.map((r) => ({
-      id: r.id,
-      name: r.name,
-      status: r.action === 'unchanged' ? 'configured' : r.action === 'error' ? 'error' : 'detected-not-added',
-      path: r.path,
-      message: r.message || null,
-    })),
+    tools: dry.results.map((r) => describeTool(r)),
     claudeHook: hookDry ? (hookDry.action === 'unchanged' ? 'enabled' : 'not-enabled') : 'not-detected',
   };
 }
