@@ -516,6 +516,10 @@
         <button type="button" class="tab" data-sample="unity">unity</button>
         <button type="button" class="tab" data-sample="roblox">roblox</button>
         <button type="button" class="tab" data-sample="gitlog">git log</button>
+        <button type="button" class="tab" data-sample="bazel" data-format="bazel">bazel</button>
+        <button type="button" class="tab" data-sample="playwright-test" data-format="playwright-test">playwright-test</button>
+        <button type="button" class="tab" data-sample="curl-verbose" data-format="curl-verbose">curl-verbose</button>
+        <button type="button" class="tab" data-sample="zig" data-format="zig">zig</button>
         <button type="button" class="tab" data-sample="snapshot">playwright</button>
         <button type="button" class="tab" data-sample="ndjson">ndjson</button>
       </div>
@@ -785,6 +789,30 @@ const SAMPLES = {
       '',
     ].join('\n');
   }).join('\n'),
+  bazel: [
+    'INFO: Analyzed target //app:tests (12 packages loaded, 78 targets configured).',
+    ...Array.from({ length: 24 }, (_, i) => '[' + (i + 1) + ' / 24] Compiling app/file' + i + '.cc'),
+    '//app:tests                                              PASSED in 0.3s',
+    'INFO: Build completed successfully, 24 total actions',
+  ].join('\n'),
+  'playwright-test': [
+    'Running 16 tests using 4 workers',
+    ...Array.from({ length: 16 }, (_, i) => '[' + (i + 1) + '/16] [chromium] › cart.spec.ts:' + (i + 1) + ':1 › add item ' + i),
+    '  16 passed (4.2s)',
+  ].join('\n'),
+  'curl-verbose': [
+    '* Host example.org:443 was resolved.',
+    '*   Trying 192.0.2.1:443...',
+    '* Connected to example.org (192.0.2.1) port 443',
+    '* ALPN: curl offers h2,http/1.1',
+    '* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384',
+    '> GET /health HTTP/2', '> Host: example.org', '> Accept: */*',
+    '< HTTP/2 200', '< content-type: application/json', '{"ok":true}',
+  ].join('\n'),
+  zig: [
+    ...Array.from({ length: 20 }, (_, i) => (i + 1) + '/20 parser.test.case ' + i + '...OK'),
+    'All 20 tests passed.',
+  ].join('\n'),
   snapshot: [
     '- document [ref=e1]:',
     ...Array.from({ length: 40 }, (_, i) => `  - generic [ref=e${i + 2}]:`),
@@ -848,7 +876,7 @@ document.getElementById('sampleBtns').addEventListener('click', (e) => {
   for (const b of document.querySelectorAll('#sampleBtns button')) b.classList.remove('active');
   btn.classList.add('active');
   rawInput.value = SAMPLES[btn.dataset.sample] || '';
-  fmtSelect.value = 'auto';
+  fmtSelect.value = btn.dataset.format || 'auto';
   runLive();
 });
 
