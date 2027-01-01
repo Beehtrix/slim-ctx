@@ -82,6 +82,7 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 -f, --format <fmt>   auto | pytest | cargo-test | js-test | playwright-test | cypress | zig | elixir | curl-verbose | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | bazel | json-lines | generic
 --max-lines <n>      Soft line cap for generic fallback (default: 120)
 --max-tokens <n>     Soft token cap for output, preserving diagnostics and summaries
+--timeout <ms>       Wrapped command timeout in milliseconds (default: 120000, 0 disables)
 --file <path>        Compress a log file instead of a command or stdin (reads only the tail)
 --tail-lines <n>     With --file: number of trailing lines to read (default: 4000)
 --context <n>        Unchanged lines kept around git diff hunks (default: 2)
@@ -101,6 +102,10 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 --mcp                Start stdio MCP server
 ```
 </details>
+
+Use `slim-ctx --timeout 300000 -- npm test` to allow five minutes for a test run.
+The timeout must be a whole number from 0 to 2147483647 milliseconds. A timeout
+returns exit code 124. Use `--timeout 0` to disable the timer.
 
 Use `slim-ctx --max-tokens 500 -- npm test` to limit the compressed body to about
 500 tokens (estimated at four characters per token). The stats header stays

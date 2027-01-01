@@ -452,6 +452,32 @@ test('quiet-on-pass keeps only clean summaries and falls back for diagnostics', 
   assert.equal(failed.output, 'running checks\n1 failed, 2 passed');
 });
 
+test('CLI --timeout limits wrapped commands and zero disables the timer', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-timeout-'));
+  try {
+    writeFileSync(join(dir, 'slow.cjs'), 'setTimeout(() => process.exit(7), 300);');
+    const run = (ms) => spawnSync(process.execPath, [BIN, '--timeout', ms, '--', 'node', 'slow.cjs'], {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, SLIM_CTX_STATS_PATH: join(dir, 'stats.json') },
+    });
+    const timed = run('20');
+    assert.equal(timed.status, 124);
+    assert.match(timed.stdout, /Command timed out after 20ms/);
+    assert.equal(run('0').status, 7);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI --timeout rejects invalid or missing milliseconds', () => {
+  for (const args of [[], ['-1'], ['abc'], ['1.5'], ['2147483648'], ['--', 'node', '-v']]) {
+    const result = spawnSync(process.execPath, [BIN, '--timeout', ...args], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--timeout requires/);
+  }
+});
+
 test('CLI --quiet-on-pass emits the summary and preserves nonzero output', () => {
   const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-quiet-'));
   try {

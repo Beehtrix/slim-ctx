@@ -87,6 +87,13 @@ function parseArgs(argv) {
     } else if (arg === '--max-lines' && argv[i + 1]) {
       opts.maxLines = Number(argv[i + 1]) || 120;
       i += 1;
+    } else if (arg === '--timeout') {
+      const ms = argv[++i];
+      // Larger delays overflow Node's timer and would fire almost immediately.
+      if (!/^\d+$/.test(ms ?? '') || Number(ms) > 2_147_483_647) {
+        throw new Error('--timeout requires an integer from 0 to 2147483647 milliseconds');
+      }
+      opts.timeoutMs = Number(ms);
     } else if (arg === '--max-tokens') {
       opts.maxTokens = Number(argv[i + 1]);
       i += 1;
@@ -160,6 +167,7 @@ Options:
   -f, --format <fmt>   auto | pytest | cargo-test | js-test | playwright-test | cypress | zig | elixir | curl-verbose | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | bazel | json-lines | generic
   --max-lines <n>      Soft line cap for generic fallback (default: 120)
   --max-tokens <n>     Soft token cap for output, preserving diagnostics and summaries
+  --timeout <ms>       Wrapped command timeout in milliseconds (default: 120000, 0 disables)
   --file <path>        Compress a log file instead of a command or stdin (reads only the tail)
   --tail-lines <n>     With --file: number of trailing lines to read (default: 4000)
   --context <n>        Unchanged lines kept around git diff hunks (default: 2)
@@ -302,7 +310,7 @@ async function main() {
   } else if (opts.tailLines !== undefined) {
     throw new Error('--tail-lines requires --file');
   } else if (opts.command.length > 0) {
-    const run = await runCommand(opts.command);
+    const run = await runCommand(opts.command, { timeoutMs: opts.timeoutMs });
     rawOutput = run.output;
     exitCode = run.exitCode;
   } else {
