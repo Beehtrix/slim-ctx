@@ -1,0 +1,24 @@
+name: New output format / feature
+description: Request compression support for a noisy tool or suggest a small improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What noisy output or gap does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Sample output (optional)
+      description: Paste a small representative snippet showing noise lines vs. lines that must be kept.
+      render: text
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Expected behavior
+      description: Which lines should be folded and which diagnostics/summaries must always be preserved?
+    validations:
+      required: true

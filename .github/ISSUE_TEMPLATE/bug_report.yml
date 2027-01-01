@@ -1,0 +1,36 @@
+name: Bug report
+description: Report broken compression, dropped diagnostics, or a CLI/MCP bug
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe what slim-ctx did vs. what you expected (e.g. a dropped error or wrong exit code).
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where did this happen?
+      options:
+        - CLI (piped or wrapped command)
+        - MCP server
+        - Claude Code hook
+        - Installer / doctor / stats / expand
+        - Web playground (index.html)
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal input / steps to reproduce
+      description: Remove secrets or personal paths before pasting.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: "e.g. Node 22, Windows 11 / macOS / Ubuntu, slim-ctx commit or version"
