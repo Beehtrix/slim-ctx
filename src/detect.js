@@ -12,6 +12,9 @@ export const GH_ACTIONS_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\
 export const PYTHON_TRACEBACK = 'Traceback (most recent call last):';
 export const PYTHON_FRAME_RE = /^  File "([^"]+)", line (\d+), in (.+)$/;
 
+export const COVERAGE_HEADER_RE = /^[ \t]*Name[ \t]+Stmts[ \t]+Miss(?:[ \t]+(Branch)[ \t]+BrPart)?[ \t]+Cover(?:[ \t]+Missing)?[ \t]*$/;
+export const COVERAGE_SEPARATOR_RE = /^[ \t]*-{3,}[ \t]*$/;
+
 // Resource/data addresses and exact pre-plan provider status lines.
 export const TERRAFORM_REFRESH_RE = /^[\w-]+(?:\[[^\]\n]*\])?(?:\.[\w-]+(?:\[[^\]\n]*\])?)+: (?:Refreshing state\.\.\.(?: \[id=.*\])?|Reading\.\.\.|Read complete after \d+(?:ms|s|m)(?:\d+s)?(?: \[id=.*\])?)$/;
 
@@ -204,6 +207,12 @@ export function detectFormat(text) {
   ) {
     return 'pytest';
   }
+
+  // A standalone coverage.py report starts with the table header and divider.
+  const coverageLines = sample.split('\n');
+  const firstCoverageLine = coverageLines.findIndex((line) => line.trim() !== '');
+  if (firstCoverageLine >= 0 && COVERAGE_HEADER_RE.test(coverageLines[firstCoverageLine]) &&
+      COVERAGE_SEPARATOR_RE.test(coverageLines[firstCoverageLine + 1] ?? '')) return 'pytest';
 
   // Require a frame immediately after the header. Pytest owns its embedded traces.
   if (sample.includes(PYTHON_TRACEBACK) && sample.split('\n').some((line, i, lines) =>

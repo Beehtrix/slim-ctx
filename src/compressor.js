@@ -6,7 +6,7 @@
 
 import {
   detectFormat, isFormatterCheck, JVM_BUILD_PROGRESS_RE, GH_ACTIONS_TIMESTAMP_RE,
-  PYTHON_TRACEBACK, PYTHON_FRAME_RE, GIT_TRANSFER_PROGRESS_RE, TERRAFORM_REFRESH_RE,
+  PYTHON_TRACEBACK, PYTHON_FRAME_RE, GIT_TRANSFER_PROGRESS_RE, TERRAFORM_REFRESH_RE, COVERAGE_HEADER_RE, COVERAGE_SEPARATOR_RE,
 } from './detect.js';
 
 const ANSI_RE = /\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\)|[@-Z\\-_])/g;
@@ -361,7 +361,71 @@ function compressGitTransfer(lines) {
   return out;
 }
 
-function compressPytest(lines) {
+// A complete coverage.py table is required before omitting any metrics.
+function readCoverageTable(lines, start) {
+  const header = COVERAGE_HEADER_RE.exec(lines[start]);
+  if (!header || !COVERAGE_SEPARATOR_RE.test(lines[start + 1] ?? '')) return null;
+  const branch = Boolean(header[1]);
+  const row = branch
+    ? /^(.+?)[ \t]+(\d+)[ \t]+(\d+)[ \t]+(\d+)[ \t]+(\d+)[ \t]+(\d+(?:\.\d+)?)%(?:[ \t]+(\S.*))?[ \t]*$/
+    : /^(.+?)[ \t]+(\d+)[ \t]+(\d+)[ \t]+(\d+(?:\.\d+)?)%(?:[ \t]+(\S.*))?[ \t]*$/;
+  const records = [];
+  const parse = (line) => {
+    const m = row.exec(line);
+    if (!m) return null;
+    const name = m[1].trim();
+    if (name !== 'TOTAL' && !/\.pyw?$/.test(name)) return null;
+    const stmts = Number(m[2]), miss = Number(m[3]);
+    const branches = branch ? Number(m[4]) : 0;
+    const partial = branch ? Number(m[5]) : 0;
+    const percent = Number(m[branch ? 6 : 4]);
+    const missing = m[branch ? 7 : 5];
+    if (![stmts, miss, branches, partial].every(Number.isSafeInteger) || miss > stmts || partial > branches || percent > 100) return null;
+    return { name, covered: miss === 0 && partial === 0 && percent === 100 && !missing };
+  };
+  let end = start + 2;
+  // With --skip-covered and no remaining rows, coverage.py prints TOTAL immediately.
+  const emptyTable = parse(lines[end] ?? '')?.name === 'TOTAL';
+  if (!emptyTable) {
+    for (; end < lines.length && !COVERAGE_SEPARATOR_RE.test(lines[end]); end++) {
+      const record = parse(lines[end]);
+      if (!record || record.name === 'TOTAL') return { end: lines.length, lines: lines.slice(start), protectedLines: lines.slice(start, end) };
+      records.push({ ...record, raw: lines[end] });
+    }
+  }
+  const totalIndex = emptyTable ? end : end + 1;
+  if (totalIndex >= lines.length || parse(lines[totalIndex])?.name !== 'TOTAL') {
+    return { end: lines.length, lines: lines.slice(start), protectedLines: lines.slice(start, end + 1) };
+  }
+  const output = lines.slice(start, start + 2);
+  let run = [];
+  const flush = () => {
+    if (!run.length) return;
+    const marker = `... (${run.length} fully covered module rows folded: ${run.map((r) => r.name).join(', ')})`;
+    const raw = run.map((r) => r.raw);
+    if (marker.length < raw.join('\n').length) output.push(marker);
+    else for (const item of raw) output.push(item);
+    run = [];
+  };
+  for (const record of records) {
+    if (record.covered) run.push(record);
+    else { flush(); output.push(record.raw); }
+  }
+  flush();
+  if (!emptyTable) output.push(lines[end]);
+  output.push(lines[totalIndex]);
+  // coverage.py --skip-covered emits a summary after TOTAL, even if all rows were skipped.
+  let next = totalIndex + 1;
+  if (/^\s*\d+ files? skipped due to complete coverage\.\s*$/.test(lines[next + 1] ?? '') && !lines[next]?.trim()) {
+    output.push(lines[next], lines[next + 1]);
+    next += 2;
+  } else if (/^\s*\d+ files? skipped due to complete coverage\.\s*$/.test(lines[next] ?? '')) {
+    output.push(lines[next++]);
+  }
+  return { end: next, lines: output, protectedLines: output };
+}
+
+function compressPytest(lines, coverageKeep) {
   const out = [];
   let passedOmitted = 0;
   let inFailureSection = false;
@@ -374,7 +438,35 @@ function compressPytest(lines) {
     }
   };
 
-  for (const line of lines) {
+  const first = lines.findIndex((line) => line.trim() !== '');
+  const standaloneCoverage = first >= 0 && COVERAGE_HEADER_RE.test(lines[first]) &&
+    COVERAGE_SEPARATOR_RE.test(lines[first + 1] ?? '');
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    // pytest-cov emits a section heading after failure/warning sections.
+    if (/^[=_-]{3,}\s*(?:tests coverage|coverage(?::\s*platform\b.*?)?)\s*[=_-]{3,}$/.test(line)) {
+      flushPassed();
+      inFailureSection = false;
+      inSummary = false;
+      out.push(line);
+      continue;
+    }
+    if (!inFailureSection && !inSummary) {
+      const table = readCoverageTable(lines, i);
+      if (table) {
+        flushPassed();
+        for (const item of table.lines) out.push(item);
+        for (const item of table.protectedLines) coverageKeep.add(item);
+        i = table.end - 1;
+        continue;
+      }
+    }
+    if (standaloneCoverage) {
+      out.push(line);
+      continue;
+    }
+
     if (/^={2,}\s*(FAILURES|ERRORS)\s*={2,}/.test(line)) {
       flushPassed();
       inFailureSection = true;
@@ -1493,12 +1585,12 @@ function isDiagnosticOrSummary(line, index, lines) {
     /\.\w{1,16}:\d+/.test(line);
 }
 
-function applyTokenBudget(lines, maxTokens) {
+function applyTokenBudget(lines, maxTokens, coverageKeep) {
   if (estimateTokens(lines.join('\n').trim()) <= maxTokens) return lines;
 
   // Reserve diagnostics first. Charge each line for its following newline,
   // with one extra character because the final line has no terminator.
-  const keep = lines.map(isDiagnosticOrSummary);
+  const keep = lines.map((line, i) => coverageKeep.has(line) || isDiagnosticOrSummary(line, i, lines));
   // Keep the entire compressed stack and the exception after its last frame,
   // including exceptions like KeyboardInterrupt that lack an Error suffix.
   for (let i = 0; i < lines.length; i++) {
@@ -1630,10 +1722,11 @@ export function compressOutput(rawText, options = {}) {
   const maxLines = options.maxLines ?? 120;
   const contextLines = options.contextLines ?? 2;
 
+  const coverageKeep = new Set();
   let resultLines;
   switch (format) {
     case 'pytest':
-      resultLines = compressPythonTracebacks(compressPytest(rawLines));
+      resultLines = compressPythonTracebacks(compressPytest(rawLines, coverageKeep));
       break;
     case 'python-traceback':
       resultLines = compressPythonTracebacks(rawLines);
@@ -1744,9 +1837,9 @@ export function compressOutput(rawText, options = {}) {
   }
 
   // Terraform reductions must never hide planned destructive actions or diagnostic context.
-  const budgetedLines = maxTokens === undefined || format === 'terraform' ? finalLines : applyTokenBudget(finalLines, maxTokens);
+  const budgetedLines = maxTokens === undefined || format === 'terraform' ? finalLines : applyTokenBudget(finalLines, maxTokens, coverageKeep);
   let output = budgetedLines.join('\n').trim();
-  if (options.quietOnPass && options.exitCode === 0 && output && format !== 'terraform') {
+  if (options.quietOnPass && options.exitCode === 0 && output && format !== 'terraform' && coverageKeep.size === 0) {
     const nonEmpty = budgetedLines.filter((line) => line.trim().length > 0);
     const summary = nonEmpty.at(-1);
     const hasDiagnostic = nonEmpty
