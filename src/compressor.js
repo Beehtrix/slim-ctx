@@ -295,6 +295,40 @@ function compressJsTest(lines) {
   return out;
 }
 
+// `curl -v`: fold connection/TLS chatter and boilerplate headers, keep the
+// request line, status, key response headers, every curl error, and the body.
+const CURL_KEEP_NOTE_RE =
+  /\b(?:fail(?:ed)?|error|unable|could not|couldn't|timed out|timeout|refused|denied|problem|unknown|verif|no route|resolve|issue another request|redirect)/i;
+const CURL_KEEP_HEADER_RE =
+  /^< (?:HTTP\/|content-type:|location:|retry-after:|x-ratelimit-[^:]*:|www-authenticate:)/i;
+
+function compressCurlVerbose(lines) {
+  const out = [];
+  let folded = 0;
+  const flush = () => {
+    if (folded > 0) {
+      out.push(`* ... (${folded} connection and header lines omitted)`);
+      folded = 0;
+    }
+  };
+  for (const line of lines) {
+    let keep = true;
+    if (/^\* /.test(line)) keep = CURL_KEEP_NOTE_RE.test(line) || ERROR_LINE_RE.test(line);
+    else if (/^> /.test(line)) keep = /^> [A-Z]+ \S+ HTTP\//.test(line);
+    else if (/^< /.test(line)) keep = CURL_KEEP_HEADER_RE.test(line);
+    else if (/^[{}] \[\d+ bytes data\]\s*$/.test(line)) keep = false;
+    else if (/^[<>]\s*$/.test(line)) keep = false;
+    if (keep) {
+      flush();
+      out.push(line);
+    } else {
+      folded += 1;
+    }
+  }
+  flush();
+  return out;
+}
+
 function compressGitDiff(lines, contextLines = 2) {
   const out = [];
   let hunkLines = [];
@@ -1130,6 +1164,9 @@ export function compressOutput(rawText, options = {}) {
       break;
     case 'js-test':
       resultLines = compressJsTest(rawLines);
+      break;
+    case 'curl-verbose':
+      resultLines = compressCurlVerbose(rawLines);
       break;
     case 'git-diff':
       resultLines = compressGitDiff(rawLines, contextLines);

@@ -51,6 +51,16 @@ export function detectFormat(text) {
     return 'docker-build';
   }
 
+  // `curl -v` / `curl -i`: connection chatter (`* `) must appear with both a
+  // request (`> METHOD path HTTP/x`) and a response (`< HTTP/x`) marker.
+  if (
+    (sample.match(/^\* /gm) || []).length >= 2 &&
+    /^> [A-Z]+ \S+ HTTP\/\d/m.test(sample) &&
+    /^< HTTP\/\d/m.test(sample)
+  ) {
+    return 'curl-verbose';
+  }
+
   // The runner prefixes exported logs with UTC timestamps and workflow markers.
   // A timestamp alone would also match ordinary application logs.
   const actionMarker = /^##\[(?:group|endgroup|error|warning|notice|debug)\]/i;

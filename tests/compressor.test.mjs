@@ -752,3 +752,70 @@ test('GitHub Actions benchmark fixture reduces timestamp overhead while keeping 
   assert.match(result.output, /    at run \(src\/check\.js:42:7\)/);
   assert.match(result.output, /Job completed: failure/);
 });
+
+test('folds curl -v chatter but keeps the request, status, key headers, errors and body', () => {
+  const raw = [
+    '*   Trying 93.184.216.34:443...',
+    '* Connected to api.example.com (93.184.216.34) port 443',
+    '* ALPN: curl offers h2,http/1.1',
+    '* TLSv1.3 (OUT), TLS handshake, Client hello (1):',
+    '* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384',
+    '* Server certificate:',
+    '*  subject: CN=api.example.com',
+    '> GET /v1/items HTTP/2',
+    '> Host: api.example.com',
+    '> User-Agent: curl/8.4.0',
+    '> Accept: */*',
+    '>',
+    '< HTTP/2 429',
+    '< content-type: application/json',
+    '< retry-after: 30',
+    '< x-ratelimit-remaining: 0',
+    '< server: nginx',
+    '< date: Fri, 01 Jan 2027 00:00:00 GMT',
+    '<',
+    '{ [120 bytes data]',
+    '{"error":"rate limited"}',
+    '* Connection #0 to host api.example.com left intact',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'curl-verbose');
+  for (const kept of [
+    '> GET /v1/items HTTP/2',
+    '< HTTP/2 429',
+    '< content-type: application/json',
+    '< retry-after: 30',
+    '< x-ratelimit-remaining: 0',
+    '{"error":"rate limited"}',
+    'connection and header lines omitted',
+  ]) {
+    assert.ok(output.includes(kept), `missing: ${kept}`);
+  }
+  for (const dropped of ['User-Agent', 'Client hello', '< server:', 'bytes data']) {
+    assert.ok(!output.includes(dropped), `should fold: ${dropped}`);
+  }
+});
+
+test('keeps curl connection and TLS errors from a failed verbose request', () => {
+  const raw = [
+    '* Host bad.example.com:443 was resolved.',
+    '*   Trying 10.0.0.1:443...',
+    '* Failed to connect to bad.example.com port 443 after 5000 ms: Couldn\'t connect to server',
+    '* SSL certificate problem: unable to get local issuer certificate',
+    '> GET / HTTP/1.1',
+    '> Host: bad.example.com',
+    '< HTTP/1.1 401 Unauthorized',
+    '< www-authenticate: Bearer realm="api"',
+    'curl: (35) error:0A000086:SSL routines::certificate verify failed',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'curl-verbose');
+  for (const kept of ['Failed to connect', 'SSL certificate problem', '401 Unauthorized', 'www-authenticate', 'curl: (35)']) {
+    assert.ok(output.includes(kept), `missing: ${kept}`);
+  }
+});
+
+test('does not detect curl-verbose without request and response markers', () => {
+  const raw = ['* bullet one', '* bullet two', '* bullet three'].join('\n');
+  assert.notEqual(compressOutput(raw).format, 'curl-verbose');
+});

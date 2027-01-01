@@ -225,6 +225,27 @@ export function buildFixtures() {
     'Job completed: failure',
   ].map((line, i) => `2026-12-29T06:24:13.${String(i).padStart(9, '0')}Z ${line}`).join('\n');
 
+  // curl -v against a rate-limited API.
+  const curlVerbose = [
+    '*   Trying 93.184.216.34:443...',
+    '* Connected to api.example.com (93.184.216.34) port 443',
+    ...Array.from({ length: 12 }, (_, i) => `* TLSv1.3 (OUT), TLS handshake, step ${i} (${i}):`),
+    '* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384',
+    '> GET /v1/items HTTP/2',
+    '> Host: api.example.com',
+    '> User-Agent: curl/8.4.0',
+    '> Accept: */*',
+    '>',
+    '< HTTP/2 429',
+    '< content-type: application/json',
+    '< retry-after: 30',
+    '< server: nginx',
+    '< date: Fri, 01 Jan 2027 00:00:00 GMT',
+    '<',
+    '{"error":"rate limited"}',
+    '* Connection #0 to host api.example.com left intact',
+  ].join('\n');
+
   return [
     { name: 'pytest (120 pass, 1 fail)', raw: pytest },
     { name: 'cargo test (55 build, 140 pass, 1 fail)', raw: cargoTest },
@@ -246,6 +267,7 @@ export function buildFixtures() {
     },
 
     { name: 'Docker build (60 transfers)', raw: dockerBuild },
+    { name: 'curl -v (429 response)', raw: curlVerbose },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
     { name: 'GitHub Actions (runner metadata, failed step)', raw: actionsLog },
   ];
