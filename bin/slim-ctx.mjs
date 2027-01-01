@@ -22,6 +22,7 @@ function parseArgs(argv) {
     stats: true,
     json: false,
     raw: false,
+    quietOnPass: false,
     mcp: false,
     hook: false,
     help: false,
@@ -69,6 +70,8 @@ function parseArgs(argv) {
       opts.json = true;
     } else if (arg === '--raw') {
       opts.raw = true;
+    } else if (arg === '--quiet-on-pass') {
+      opts.quietOnPass = true;
     } else if ((arg === '-f' || arg === '--format') && argv[i + 1]) {
       opts.format = argv[i + 1];
       i += 1;
@@ -135,6 +138,7 @@ Options:
   --no-stats           Omit the token-savings header line
   --json               Output structured JSON { format, output, stats }
   --raw                Disable compression (pass output straight through)
+  --quiet-on-pass      Keep only the concise summary when a clean command passes
   --dry-run            Preview config edits without writing files
   --check              Only check for updates without refreshing cache
   --reset              Reset saved local stats (with \`slim-ctx stats\`)
@@ -282,6 +286,8 @@ async function main() {
     maxLines: opts.maxLines,
     maxTokens: opts.maxTokens,
     contextLines: opts.contextLines,
+    quietOnPass: opts.quietOnPass,
+    exitCode: exitCode ?? 0,
   });
   recordRun(result);
 

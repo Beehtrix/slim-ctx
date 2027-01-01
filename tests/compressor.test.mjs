@@ -432,6 +432,50 @@ test('CLI preserves piped compression and JSON output', () => {
   }
 });
 
+test('quiet-on-pass keeps only clean summaries and falls back for diagnostics', () => {
+  const passing = compressOutput('running checks\nAll tests passed\n', {
+    quietOnPass: true,
+    exitCode: 0,
+  });
+  assert.equal(passing.output, 'All tests passed');
+
+  const warning = compressOutput('running checks\nwarning: deprecated option\nAll tests passed\n', {
+    quietOnPass: true,
+    exitCode: 0,
+  });
+  assert.match(warning.output, /warning: deprecated option/);
+
+  const failed = compressOutput('running checks\n1 failed, 2 passed\n', {
+    quietOnPass: true,
+    exitCode: 1,
+  });
+  assert.equal(failed.output, 'running checks\n1 failed, 2 passed');
+});
+
+test('CLI --quiet-on-pass emits the summary and preserves nonzero output', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-quiet-'));
+  try {
+    const env = { ...process.env, SLIM_CTX_STATS_PATH: join(dir, 'stats.json') };
+    const pass = execFileSync(process.execPath, [BIN, '--quiet-on-pass'], {
+      input: 'running checks\nAll tests passed\n',
+      encoding: 'utf8',
+      env,
+    });
+    assert.match(pass, /All tests passed/);
+    assert.doesNotMatch(pass, /running checks/);
+
+    const script = JSON.stringify("console.error('error: broken'); process.exit(1)");
+    const failed = spawnSync(process.execPath, [BIN, '--quiet-on-pass', '--', process.execPath, '-e', script], {
+      encoding: 'utf8',
+      env,
+    });
+    assert.notEqual(failed.status, 0);
+    assert.match(failed.stdout, /error: broken/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('compresses Roblox FLog and Studio Output while preserving Stack Begin/End and script errors', () => {
   const robloxLog = [
     ...Array.from({ length: 40 }, (_, i) => `2026-12-26T20:10:${String(i).padStart(2, '0')}.123Z,1.${i},2954,6 [FLog::LocalStorage] Save key=${i}`),
