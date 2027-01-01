@@ -147,6 +147,7 @@ const TOOLS = [
         endLine: { type: 'integer', minimum: 1, description: 'Optional 1-based end line (max 200 lines returned per call).' },
         context: { type: 'integer', minimum: 0, maximum: 20, description: 'Optional context lines around query matches (default 2).' },
         regex: { type: 'boolean', description: 'Treat query as a case-insensitive regular expression.' },
+        listRuns: { type: 'boolean', description: 'List the buffered run ids with line counts, sizes and labels instead of expanding one; raw text is not returned.' },
       },
     },
   },
@@ -284,6 +285,17 @@ export async function handleRpcMessage(msg) {
 
     if (name === 'expand_output') {
       const ids = [...rawHistory.keys()];
+      if (args.listRuns === true) {
+        const text = ids.length
+          ? ids.map((runId) => {
+              const { text: raw, truncated, meta } = rawHistory.get(runId);
+              const label = meta.command ?? meta.path ?? (meta.format ? `format ${meta.format}` : 'unlabeled');
+              const lines = raw.split('\n').length;
+              return `${runId} · ${lines} lines · ${Buffer.byteLength(raw, 'utf8')} bytes${truncated ? ' (capped)' : ''} · ${label}`;
+            }).join('\n')
+          : 'No recent runs buffered yet.';
+        return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text }] } };
+      }
       const targetId = args.id || ids[ids.length - 1];
       const entry = targetId ? rawHistory.get(targetId) : null;
       if (!entry) {
