@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1341,4 +1341,38 @@ test('CLI --keep-pattern is repeatable and rejects an invalid regex before runni
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('redaction is opt-in and keeps ordinary identifiers and diagnostics', () => {
+  const normal = 'ERROR src/token.js:42 password_reset my_secret=value sk-demo ghp_test secretariat';
+  const samples = [
+    'Authorization: Bearer test.value-123==', 'ghp_' + 'a'.repeat(36),
+    'github_pat_' + 'b'.repeat(72), 'sk-proj-' + 'x'.repeat(32),
+    'sk-ant-api03-' + 'y'.repeat(32), 'AKIA' + 'Z'.repeat(16),
+    'password="a test value"', 'SECRET=sample-123', 'api_key = sample-456',
+    'pass\x1b[31mword=sample-789',
+  ];
+  const compress = (text, redact) => compressOutput(text, { format: 'generic', redact }).output;
+  assert.equal(compress(normal, true), normal);
+  for (const sample of samples) {
+    assert.equal(compress(sample), cleanTerminalText(sample));
+    assert.equal(compress(sample, false), compress(sample));
+    const out = compress(sample, true);
+    assert.match(out, /\[REDACTED\]/);
+    assert.doesNotMatch(out, /test.value|aaaa|bbbb|xxxx|yyyy|ZZZZ|a test value|sample-/);
+  }
+});
+
+test('CLI redacts before raw output and last-run persistence', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'slim-redact-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const input = 'ERROR password=fake-value\n';
+  const env = { ...process.env, SLIM_CTX_DATA_DIR: dir, SLIM_CTX_NO_SAVE: '0', SLIM_CTX_STATS_PATH: join(dir, 'stats.json') };
+  for (const args of [[], ['--raw'], ['--json']]) {
+    const out = execFileSync(process.execPath, [BIN, '--redact', ...args], { input, env, encoding: 'utf8' });
+    assert.match(out, /password=\[REDACTED\]/);
+    assert.doesNotMatch(out, /fake-value/);
+    assert.equal(readFileSync(join(dir, 'last-run.txt'), 'utf8'), 'ERROR password=[REDACTED]\n');
+  }
+  assert.equal(execFileSync(process.execPath, [BIN, '--raw'], { input, env, encoding: 'utf8' }), input);
 });
