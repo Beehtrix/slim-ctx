@@ -40,7 +40,55 @@ test('doctor reports configured vs ready tools, hook state, and flags stray quot
     assert.match(text, /\[ok\].*Cursor/);
     assert.match(text, /\[ready\].*Claude Code/);
     assert.match(text, /\[warn\].*Stray quote in PATH/);
+    assert.equal(report.lastRun.exists, false);
+    assert.equal(report.stats.parseStatus, 'missing');
   } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('doctor reports last-run size and valid stats JSON', () => {
+  const root = mkdtempSync(join(tmpdir(), 'slim-ctx-doc-'));
+  const oldStatsPath = process.env.SLIM_CTX_STATS_PATH;
+  const oldDataDir = process.env.SLIM_CTX_DATA_DIR;
+  try {
+    const dataDir = join(root, 'data');
+    const statsPath = join(dataDir, 'stats.json');
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(join(dataDir, 'last-run.txt'), 'raw output\n');
+    writeFileSync(statsPath, JSON.stringify({ totalRuns: 2, totalSavedTokens: 10 }));
+    process.env.SLIM_CTX_STATS_PATH = statsPath;
+    process.env.SLIM_CTX_DATA_DIR = dataDir;
+
+    const report = runDoctor({ envOpts: { home: root, cwd: root, env: {} } });
+    assert.equal(report.lastRun.exists, true);
+    assert.equal(report.lastRun.bytes, Buffer.byteLength('raw output\n'));
+    assert.equal(report.stats.parseStatus, 'ok');
+  } finally {
+    if (oldStatsPath === undefined) delete process.env.SLIM_CTX_STATS_PATH;
+    else process.env.SLIM_CTX_STATS_PATH = oldStatsPath;
+    if (oldDataDir === undefined) delete process.env.SLIM_CTX_DATA_DIR;
+    else process.env.SLIM_CTX_DATA_DIR = oldDataDir;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('doctor warns about corrupt stats JSON without exposing file contents', () => {
+  const root = mkdtempSync(join(tmpdir(), 'slim-ctx-doc-'));
+  const oldStatsPath = process.env.SLIM_CTX_STATS_PATH;
+  try {
+    const statsPath = join(root, 'stats.json');
+    writeFileSync(statsPath, '{"secret":"do not print"');
+    process.env.SLIM_CTX_STATS_PATH = statsPath;
+
+    const report = runDoctor({ envOpts: { home: root, cwd: root, env: {} } });
+    assert.equal(report.stats.parseStatus, 'invalid');
+    const text = formatDoctorReport(report);
+    assert.match(text, /invalid JSON/);
+    assert.doesNotMatch(text, /do not print/);
+  } finally {
+    if (oldStatsPath === undefined) delete process.env.SLIM_CTX_STATS_PATH;
+    else process.env.SLIM_CTX_STATS_PATH = oldStatsPath;
     rmSync(root, { recursive: true, force: true });
   }
 });
