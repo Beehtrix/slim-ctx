@@ -11,6 +11,21 @@ import { compressOutput } from '../src/compressor.js';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 export function buildFixtures() {
+  const pythonTraceback = [
+    'Traceback (most recent call last):',
+    '  File "/app/main.py", line 8, in serve',
+    '    return await app(scope, receive, send)',
+    ...Array.from({ length: 64 }, (_, i) => [
+      `  File "/venv/lib/python3.12/site-packages/web/layer_${i}.py", line ${i + 10}, in dispatch`,
+      '    response = await self.app(scope, receive, send)',
+    ]).flat(),
+    '  File "/app/routes.py", line 27, in get_item',
+    '    return items[key]',
+    '           ~~~~~^^^^^',
+    "KeyError: 'missing'",
+    'Process exited with code 1',
+  ].join('\n');
+
   // 1. pytest verbose output with 120 passing tests and 1 real failure
   const pytestPassed = Array.from({ length: 120 }, (_, i) =>
     `tests/api/test_handler_${String(i % 8)}.py::TestSuite::test_case_${i} PASSED [ ${String(Math.round(((i + 1) / 121) * 100)).padStart(3)}%]`,
@@ -340,6 +355,7 @@ export function buildFixtures() {
 
   return [
     { name: 'pytest (120 pass, 1 fail)', raw: pytest },
+    { name: 'Python traceback (64 library frames)', raw: pythonTraceback },
     { name: 'cargo test (55 build, 140 pass, 1 fail)', raw: cargoTest },
     { name: 'vitest (80 pass, 1 fail)', raw: jsTest },
     { name: 'go test (90 pass, 1 fail)', raw: goTest },

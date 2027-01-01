@@ -37,7 +37,13 @@ You can also pipe straight into it: `docker logs api --tail 500 | slim-ctx`.
 
 ## Supported outputs
 
-`pytest` · `cargo test` · `vitest` · `jest` · `node --test` · Playwright test runner · Cypress · `zig build` / `zig test` · Elixir `mix` / ExUnit · `curl -v` · `go test` · `tsc` · `eslint` · `ruff` · `unity` / `dotnet` · `roblox` · `git log` · `git diff` · `git status` · `rg`/`grep` · Playwright snapshots · build logs · Docker build logs · GitHub Actions logs (`gh-actions`) · Bazel build/test logs (`bazel`) · NDJSON logs · timestamped logs
+`pytest` · Python tracebacks (`python-traceback`) · `cargo test` · `vitest` · `jest` · `node --test` · Playwright test runner · Cypress · `zig build` / `zig test` · Elixir `mix` / ExUnit · `curl -v` · `go test` · `tsc` · `eslint` · `ruff` · `unity` / `dotnet` · `roblox` · `git log` · `git diff` · `git status` · `rg`/`grep` · Playwright snapshots · build logs · Docker build logs · GitHub Actions logs (`gh-actions`) · Bazel build/test logs (`bazel`) · NDJSON logs · timestamped logs
+
+In Python tracebacks, runs of four or more consecutive `site-packages` or
+`dist-packages` frames keep the first and last calls in full. The middle
+calls share one line with each file, line number and function in order.
+Application frames and the final exception stay visible. This also works
+inside pytest failure reports.
 
 GitHub Actions compression strips transport timestamps and folds only recognized clean runner metadata; custom, incomplete, nested and diagnostic groups remain readable.
 
@@ -79,7 +85,7 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 <summary>All CLI flags</summary>
 
 ```text
--f, --format <fmt>   auto | pytest | cargo-test | js-test | playwright-test | cypress | zig | elixir | curl-verbose | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | bazel | json-lines | generic
+-f, --format <fmt>   auto | pytest | python-traceback | cargo-test | js-test | playwright-test | cypress | zig | elixir | curl-verbose | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | bazel | json-lines | generic
 --max-lines <n>      Soft line cap for generic fallback (default: 120)
 --max-tokens <n>     Soft token cap for output, preserving diagnostics and summaries
 --file <path>        Compress a log file instead of a command or stdin (reads only the tail)

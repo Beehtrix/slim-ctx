@@ -9,6 +9,9 @@ export const JVM_BUILD_PROGRESS_RE =
 
 export const GH_ACTIONS_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z[ \t]/;
 
+export const PYTHON_TRACEBACK = 'Traceback (most recent call last):';
+export const PYTHON_FRAME_RE = /^  File "([^"]+)", line (\d+), in (.+)$/;
+
 export function detectFormat(text) {
   const sample = text.slice(0, 12_000);
 
@@ -134,6 +137,12 @@ export function detectFormat(text) {
     /short test summary info/i.test(sample)
   ) {
     return 'pytest';
+  }
+
+  // Require a frame immediately after the header. Pytest owns its embedded traces.
+  if (sample.includes(PYTHON_TRACEBACK) && sample.split('\n').some((line, i, lines) =>
+    line === PYTHON_TRACEBACK && PYTHON_FRAME_RE.test(lines[i + 1]))) {
+    return 'python-traceback';
   }
 
   if (

@@ -28,6 +28,79 @@ test('compresses pytest output by >80% while preserving exact failure and summar
   assert.doesNotMatch(res.output, /test_case_50 PASSED/);
 });
 
+test('Python traceback folds deep library runs and keeps every location and both ends', () => {
+  const { raw } = buildFixtures().find((f) => f.name.startsWith('Python traceback'));
+  const result = compressOutput(raw);
+  assert.equal(result.format, 'python-traceback');
+  assert.ok(result.stats.slimLines < 20);
+  assert.ok(result.stats.savedTokens > 0);
+  assert.match(result.output, /\(62 library frames\)/);
+  for (const line of raw.split('\n')) {
+    const frame = /^  File "(.+)", line (\d+), in (.+)$/.exec(line);
+    if (frame && !result.output.includes(line)) {
+      assert.ok(result.output.includes(`${frame[1]}:${frame[2]} in ${frame[3]}`), line);
+    } else if (!line.includes('response = await')) {
+      assert.ok(result.output.includes(line), line);
+    }
+  }
+  assert.ok(result.output.startsWith(raw.split('\n').slice(0, 5).join('\n')));
+  assert.ok(result.output.endsWith(raw.split('\n').slice(-7).join('\n')));
+  const kept = compressOutput(raw, { keepPatterns: ['layer_41\\.py'] });
+  assert.ok(kept.output.includes('  File "/venv/lib/python3.12/site-packages/web/layer_41.py", line 51, in dispatch'));
+});
+
+test('Python traceback keeps separate runs, chained exceptions and user code under a soft cap', () => {
+  const header = 'Traceback (most recent call last):';
+  const dist = Array.from({ length: 5 }, (_, i) =>
+    `  File "/usr/lib/python3/dist-packages/pkg/a.py", line ${i + 1}, in handle`);
+  const win = Array.from({ length: 5 }, (_, i) =>
+    `  File "D:\\My App\\Lib\\site-packages\\pkg\\b.py", line ${i + 8}, in query`);
+  const user = '  File "/app/not-site-packages/model.py", line 42, in save';
+  const raw = [
+    header, ...dist, user, '    db.commit()', ...win, 'app.Retry: busy',
+    '', 'During handling of the above exception, another exception occurred:', '',
+    header, user, '    rollback()', 'KeyboardInterrupt',
+  ].join('\r\n');
+  const { format, output } = compressOutput(raw, { maxTokens: 1 });
+  assert.equal(format, 'python-traceback');
+  assert.equal(output.split(header).length - 1, 2);
+  assert.equal(output.split(user).length - 1, 2);
+  assert.equal(output.split('(3 library frames)').length - 1, 2);
+  assert.ok(output.includes('D:\\My App\\Lib\\site-packages\\pkg\\b.py:10 in query'));
+  assert.match(output, /db\.commit\(\)/);
+  assert.match(output, /app\.Retry: busy/);
+  assert.ok(output.endsWith('    rollback()\nKeyboardInterrupt'));
+});
+
+test('Python traceback preserves warnings, short stacks, and text outside the traceback', () => {
+  const header = 'Traceback (most recent call last):';
+  const frames = Array.from({ length: 5 }, (_, i) =>
+    `  File "/opt/site-packages/mod.py", line ${i + 10}, in load`);
+  const warning = '    DeprecationWarning: use read() instead';
+  const raw = [header, ...frames.slice(0, 3), warning, ...frames.slice(3),
+    'RuntimeError: broken', ...frames].join('\n');
+  assert.equal(compressOutput(raw).output, raw);
+  for (const text of [frames.join('\n'), header + '\nretrying', 'installing site-packages/app']) {
+    assert.equal(compressOutput(text).format, 'generic');
+  }
+});
+
+test('Python traceback compression coexists with pytest and the explicit CLI and MCP formats', async () => {
+  const { raw } = buildFixtures().find((f) => f.name.startsWith('Python traceback'));
+  const summary = '====== 1 failed, 3 passed in 0.42s ======';
+  const result = compressOutput(['====== test session starts ======', '====== FAILURES ======', raw, summary].join('\n'));
+  assert.equal(result.format, 'pytest');
+  assert.match(result.output, /\(62 library frames\)/);
+  assert.ok(result.output.endsWith(summary));
+  const cli = JSON.parse(execFileSync(process.execPath, [BIN, '--format', 'python-traceback', '--json'], {
+    input: raw, env: { ...process.env, SLIM_CTX_NO_SAVE: '1' }, encoding: 'utf8',
+  }));
+  assert.equal(cli.output, compressOutput(raw).output);
+  const list = await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  const tool = list.result.tools.find((t) => t.name === 'compress_text');
+  assert.ok(tool.inputSchema.properties.format.enum.includes('python-traceback'));
+});
+
 test('compresses cargo test output while keeping panic file:line and compiling count', () => {
   const f = buildFixtures().find((x) => x.name.startsWith('cargo test'));
   const res = compressOutput(f.raw);

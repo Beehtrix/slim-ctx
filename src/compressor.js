@@ -4,7 +4,10 @@
  * every error, warning, stack trace header, file path, line number, and summary.
  */
 
-import { detectFormat, isFormatterCheck, JVM_BUILD_PROGRESS_RE, GH_ACTIONS_TIMESTAMP_RE } from './detect.js';
+import {
+  detectFormat, isFormatterCheck, JVM_BUILD_PROGRESS_RE, GH_ACTIONS_TIMESTAMP_RE,
+  PYTHON_TRACEBACK, PYTHON_FRAME_RE,
+} from './detect.js';
 
 const ANSI_RE = /\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\)|[@-Z\\-_])/g;
 
@@ -140,6 +143,53 @@ function compressBazel(lines) {
     }
     flush();
     out.push(line);
+  }
+  flush();
+  return out;
+}
+
+function compressPythonTracebacks(lines) {
+  if (!lines.includes(PYTHON_TRACEBACK)) return lines;
+  const out = [];
+  let inTraceback = false;
+  const run = [];
+  const flush = () => {
+    // Keep both ends in full, including the source of the innermost call.
+    if (run.length >= 4) {
+      const refs = run.slice(1, -1).map((frame) => frame.ref);
+      out.push(...run[0].raw);
+      out.push(`  ... (${refs.length} library frames) ${refs.join(' -> ')}`);
+      out.push(...run.at(-1).raw);
+    } else {
+      for (const frame of run) out.push(...frame.raw);
+    }
+    run.length = 0;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const frame = inTraceback && PYTHON_FRAME_RE.exec(lines[i]);
+    if (!frame) {
+      flush();
+      inTraceback = lines[i] === PYTHON_TRACEBACK;
+      out.push(lines[i]);
+      continue;
+    }
+
+    const [, file, line, name] = frame;
+    const raw = [lines[i]];
+    // A frame can include a source line and a Python 3.11+ caret range.
+    if (/^    \S/.test(lines[i + 1])) {
+      raw.push(lines[++i]);
+      if (/^    [ ~^]*[~^]$/.test(lines[i + 1])) raw.push(lines[++i]);
+    }
+    const source = raw[1] || '';
+    const diagnostic = isDiagnosticOrSummary(source, i, lines) || /Warning\b|\bexit(?:ed)?\b/i.test(source);
+    if (!diagnostic && /(?:^|[\\/])(?:site|dist)-packages[\\/]/.test(file)) {
+      run.push({ raw, ref: `${file}:${line} in ${name}` });
+    } else {
+      flush();
+      out.push(...raw);
+    }
   }
   flush();
   return out;
@@ -1221,6 +1271,13 @@ function applyTokenBudget(lines, maxTokens) {
   // Reserve diagnostics first. Charge each line for its following newline,
   // with one extra character because the final line has no terminator.
   const keep = lines.map(isDiagnosticOrSummary);
+  // Keep the entire compressed stack and the exception after its last frame,
+  // including exceptions like KeyboardInterrupt that lack an Error suffix.
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i] !== PYTHON_TRACEBACK || !PYTHON_FRAME_RE.test(lines[i + 1])) continue;
+    while (lines[i + 1]?.startsWith('  ')) keep[++i] = true;
+    if (i + 1 < lines.length) keep[i + 1] = true;
+  }
   let remaining = maxTokens * CHARS_PER_TOKEN + 1;
   for (let i = 0; i < lines.length; i += 1) {
     if (keep[i]) remaining -= lines[i].length + 1;
@@ -1327,7 +1384,10 @@ export function compressOutput(rawText, options = {}) {
   let resultLines;
   switch (format) {
     case 'pytest':
-      resultLines = compressPytest(rawLines);
+      resultLines = compressPythonTracebacks(compressPytest(rawLines));
+      break;
+    case 'python-traceback':
+      resultLines = compressPythonTracebacks(rawLines);
       break;
     case 'cargo-test':
       resultLines = compressCargoTest(rawLines);
