@@ -173,3 +173,16 @@ test('compress_file reads only the trailing chunk of a large file', async () => 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('every MCP tool and schema property includes descriptions and annotations', async () => {
+  const list = await handleRpcMessage({ jsonrpc: '2.0', id: 99, method: 'tools/list' });
+  for (const tool of list.result.tools) {
+    assert.ok(tool.title?.trim(), `${tool.name} missing title`);
+    assert.ok(tool.description?.trim(), `${tool.name} missing description`);
+    assert.ok(tool.annotations && typeof tool.annotations.readOnlyHint === 'boolean', `${tool.name} missing annotations`);
+    assert.equal(tool.inputSchema.additionalProperties, false, `${tool.name} should set additionalProperties: false`);
+    for (const [prop, schema] of Object.entries(tool.inputSchema.properties)) {
+      assert.ok(schema.description?.trim(), `${tool.name}.${prop} missing description`);
+    }
+  }
+});

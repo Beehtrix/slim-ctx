@@ -36,6 +36,18 @@ function expandHint(res, rawId) {
   return ` · raw: ${rawId} (use expand_output to inspect)`;
 }
 
+const FORMAT_OPT = {
+  type: 'string',
+  enum: FORMATS,
+  description: 'Optional output format override (defaults to auto-detection).',
+};
+
+const MAX_LINES_OPT = {
+  type: 'integer',
+  minimum: 1,
+  description: 'Soft line cap for generic fallback compression (default 120).',
+};
+
 const TOKEN_BUDGET = {
   type: 'integer',
   minimum: 1,
@@ -45,19 +57,23 @@ const TOKEN_BUDGET = {
 const TOOLS = [
   {
     name: 'run_slim',
+    title: 'Run Command (Compressed)',
     description:
       'Run a shell command and return compressed output (removes ANSI, progress bars, duplicate passing test lines) while preserving every error, warning, file path, line number, and summary.',
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
     inputSchema: {
       type: 'object',
+      additionalProperties: false,
       properties: {
         command: { type: 'string', description: 'Shell command to run (e.g. "npm test", "pytest", "git log -n 30").' },
-        cwd: { type: 'string', description: 'Optional working directory.' },
-        format: {
-          type: 'string',
-          enum: FORMATS,
-          description: 'Optional output format override (defaults to auto).',
-        },
-        maxLines: { type: 'number', description: 'Soft cap for generic fallback compression (default 120).' },
+        cwd: { type: 'string', description: 'Optional working directory in which to run the command.' },
+        format: FORMAT_OPT,
+        maxLines: MAX_LINES_OPT,
         maxTokens: TOKEN_BUDGET,
         timeoutMs: { type: 'integer', minimum: 1, description: 'Optional command timeout in milliseconds (default 120000).' },
       },
@@ -66,16 +82,21 @@ const TOOLS = [
   },
   {
     name: 'compress_text',
+    title: 'Compress Text',
     description: 'Compress already-captured command output, logs, diffs, or stack traces without running a command.',
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: 'object',
+      additionalProperties: false,
       properties: {
-        text: { type: 'string', description: 'Raw text or log output to compress.' },
-        format: {
-          type: 'string',
-          enum: FORMATS,
-        },
-        maxLines: { type: 'number' },
+        text: { type: 'string', description: 'Raw text, log output, diff, or stack trace to compress.' },
+        format: FORMAT_OPT,
+        maxLines: MAX_LINES_OPT,
         maxTokens: TOKEN_BUDGET,
       },
       required: ['text'],
@@ -83,15 +104,23 @@ const TOOLS = [
   },
   {
     name: 'compress_file',
+    title: 'Compress Log File',
     description:
       'Read and compress a log or output file on disk (e.g. Unity Editor.log, %LOCALAPPDATA%\\Roblox\\logs\\*.log, CI/crash logs) without loading the raw file into context.',
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: 'object',
+      additionalProperties: false,
       properties: {
         path: { type: 'string', description: 'Path to the log or text file to compress.' },
-        tailLines: { type: 'number', description: 'Optional number of trailing lines to read (default 4000).' },
-        format: { type: 'string', enum: FORMATS },
-        maxLines: { type: 'number' },
+        tailLines: { type: 'integer', minimum: 1, description: 'Optional number of trailing lines to read (default 4000).' },
+        format: FORMAT_OPT,
+        maxLines: MAX_LINES_OPT,
         maxTokens: TOKEN_BUDGET,
       },
       required: ['path'],
@@ -99,25 +128,41 @@ const TOOLS = [
   },
   {
     name: 'expand_output',
+    title: 'Expand Buffered Output',
     description:
       'Inspect omitted lines from a recent slim-ctx run (in-memory ring buffer of the last 5 runs) by searching or slicing a line range without re-running the command.',
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: 'object',
+      additionalProperties: false,
       properties: {
         id: { type: 'string', description: 'Optional raw run id (e.g. "run-1"); defaults to the most recent run.' },
-        query: { type: 'string', description: 'Optional case-insensitive text search across raw lines (returns matches with 2 lines of context).' },
-        startLine: { type: 'number', description: 'Optional 1-based start line for slicing raw output.' },
-        endLine: { type: 'number', description: 'Optional 1-based end line (max 200 lines returned per call).' },
-        context: { type: 'number', minimum: 0, maximum: 20, description: 'Optional context lines around query matches (default 2).' },
+        query: { type: 'string', description: 'Optional case-insensitive text search across raw lines (defaults to 2 lines of context; override with context).' },
+        startLine: { type: 'integer', minimum: 1, description: 'Optional 1-based start line for slicing raw output.' },
+        endLine: { type: 'integer', minimum: 1, description: 'Optional 1-based end line (max 200 lines returned per call).' },
+        context: { type: 'integer', minimum: 0, maximum: 20, description: 'Optional context lines around query matches (default 2).' },
         regex: { type: 'boolean', description: 'Treat query as a case-insensitive regular expression.' },
       },
     },
   },
   {
     name: 'get_savings',
+    title: 'Get Token Savings',
     description: 'Show local lifetime token savings recorded by slim-ctx (no telemetry).',
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
     inputSchema: {
       type: 'object',
+      additionalProperties: false,
       properties: {},
     },
   },
