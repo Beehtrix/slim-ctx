@@ -3,7 +3,7 @@ import { compressOutput, formatStatsLine, isValidTokenBudget } from '../src/comp
 import { runCommand } from '../src/runner.js';
 import { startMcpServer } from '../src/mcp.js';
 import { runInstall, runUninstall } from '../src/installer.js';
-import { formatStatsReport, loadStats, recordRun, resetStats } from '../src/stats.js';
+import { filterStatsByFormat, formatStatsCsv, formatStatsReport, loadStats, recordRun, resetStats } from '../src/stats.js';
 import { checkForUpdate, getCachedUpdateInfo, performUpdate } from '../src/updater.js';
 import { handlePreToolUseHook } from '../src/hook.js';
 import { formatDoctorReport, runDoctor } from '../src/doctor.js';
@@ -21,6 +21,7 @@ function parseArgs(argv) {
     contextLines: 2,
     stats: true,
     json: false,
+    csv: false,
     raw: false,
     mcp: false,
     hook: false,
@@ -67,6 +68,8 @@ function parseArgs(argv) {
       opts.stats = false;
     } else if (arg === '--json') {
       opts.json = true;
+    } else if (arg === '--csv') {
+      opts.csv = true;
     } else if (arg === '--raw') {
       opts.raw = true;
     } else if ((arg === '-f' || arg === '--format') && argv[i + 1]) {
@@ -113,7 +116,7 @@ function printHelp() {
   console.log(`Usage:
   slim-ctx init [--dry-run] [--target <ids>]  Auto-install into detected AI tools
   slim-ctx uninstall [--dry-run]              Remove slim-ctx from AI tool configs
-  slim-ctx stats [--json] [--since <days> | --reset]  Show local token savings
+  slim-ctx stats [--json | --csv] [--format <fmt>] [--since <days> | --reset]  Show local token savings
   slim-ctx doctor [--json]                    Check detected AI tools, PATH, hook & updates
   slim-ctx expand [--query <text>] [--lines <start>-<end>]  Inspect omitted lines from the last run
   slim-ctx update [--check] [--json]          Check GitHub and refresh cached copy
@@ -214,13 +217,16 @@ async function main() {
   }
   if (opts.subcommand === 'stats') {
     if (opts.reset && opts.since) throw new Error('Cannot combine --since with --reset');
+    if (opts.csv && (opts.json || opts.reset)) throw new Error('Cannot combine --csv with --json or --reset');
     if (opts.reset) {
       resetStats();
       console.log('Local slim-ctx stats reset.');
       process.exit(0);
     }
-    const stats = loadStats(opts.since);
-    if (opts.json) {
+    const stats = filterStatsByFormat(loadStats(opts.since), opts.format);
+    if (opts.csv) {
+      console.log(formatStatsCsv(stats));
+    } else if (opts.json) {
       console.log(JSON.stringify(stats, null, 2));
     } else {
       console.log(formatStatsReport(stats));

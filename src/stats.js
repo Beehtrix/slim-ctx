@@ -135,6 +135,53 @@ export function resetStats() {
   }
 }
 
+export function filterStatsByFormat(stats, format) {
+  if (!format || format === 'auto') return stats;
+  const selected = stats.byFormat?.[format];
+  const filtered = {
+    ...stats,
+    totalRuns: selected?.runs ?? 0,
+    totalRawTokens: selected?.rawTokens ?? 0,
+    totalSlimTokens: selected?.slimTokens ?? 0,
+    totalSavedTokens: selected?.savedTokens ?? 0,
+    byFormat: selected ? { [format]: selected } : {},
+    daily: {},
+    recentRuns: (stats.recentRuns || []).filter((run) => run.format === format),
+  };
+  for (const [date, day] of Object.entries(stats.daily || {})) {
+    const counts = day.byFormat?.[format];
+    if (!counts) continue;
+    filtered.daily[date] = {
+      runs: counts.runs,
+      rawTokens: counts.rawTokens,
+      compressedTokens: counts.slimTokens,
+      savedTokens: counts.savedTokens,
+      byFormat: { [format]: counts },
+    };
+  }
+  return filtered;
+}
+
+function csvField(value) {
+  const text = String(value ?? '');
+  return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+export function formatStatsCsv(stats) {
+  const lines = ['date,runs,rawTokens,compressedTokens,savedTokens'];
+  for (const date of Object.keys(stats?.daily || {}).sort()) {
+    const day = stats.daily[date];
+    lines.push([
+      date,
+      day.runs,
+      day.rawTokens,
+      day.compressedTokens,
+      day.savedTokens,
+    ].map(csvField).join(','));
+  }
+  return lines.join('\n');
+}
+
 function makeBar(ratio, width = 14) {
   const filled = Math.max(0, Math.min(width, Math.round(ratio * width)));
   return `${'█'.repeat(filled)}${'░'.repeat(width - filled)}`;

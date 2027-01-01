@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { formatStatsReport, loadStats, recordRun, resetStats } from '../src/stats.js';
+import { filterStatsByFormat, formatStatsCsv, formatStatsReport, loadStats, recordRun, resetStats } from '../src/stats.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = resolve(ROOT, 'bin/slim-ctx.mjs');
@@ -110,6 +110,40 @@ test('legacy totals survive migration and UTC windows exclude older runs', () =>
     for (const value of ['0', '-1', '1.5', 'abc']) {
       assert.throws(() => execFileSync(process.execPath, [BIN, 'stats', '--since', value], { stdio: 'pipe' }),
         /positive whole number/);
+    }
+  });
+});
+
+test('stats filters by format and exports daily CSV without command data', () => {
+  withTempStats(() => {
+    recordRun({ format: 'pytest', stats: { rawTokens: 100, slimTokens: 40 } });
+    recordRun({ format: 'git-log', stats: { rawTokens: 90, slimTokens: 30 } });
+    const filtered = filterStatsByFormat(loadStats(), 'pytest');
+    assert.equal(filtered.totalRuns, 1);
+    assert.deepEqual(Object.keys(filtered.byFormat), ['pytest']);
+    const csv = formatStatsCsv(filtered);
+    assert.match(csv, /^date,runs,rawTokens,compressedTokens,savedTokens\n/);
+    assert.match(csv, /,1,100,40,60$/m);
+    assert.doesNotMatch(csv, /git-log|command|secret/);
+  });
+});
+
+test('CLI stats supports format and CSV while rejecting conflicting modes', () => {
+  withTempStats((statsPath) => {
+    const env = { ...process.env, SLIM_CTX_STATS_PATH: statsPath };
+    execFileSync(process.execPath, [BIN, '--format', 'pytest', '--no-stats'], {
+      input: 'passed\n', encoding: 'utf8', env,
+    });
+    execFileSync(process.execPath, [BIN, '--format', 'git-log', '--no-stats'], {
+      input: 'commit abc\n', encoding: 'utf8', env,
+    });
+    const csv = execFileSync(process.execPath, [BIN, 'stats', '--format', 'pytest', '--csv'], { encoding: 'utf8', env });
+    assert.match(csv, /^date,runs,rawTokens,compressedTokens,savedTokens/);
+    assert.doesNotMatch(csv, /git-log/);
+    for (const args of [['--csv', '--json'], ['--csv', '--reset']]) {
+      const result = spawnSync(process.execPath, [BIN, 'stats', ...args], { encoding: 'utf8', env });
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /Cannot combine --csv/);
     }
   });
 });

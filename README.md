@@ -87,6 +87,8 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 --json               Output structured JSON { format, output, stats, exitCode }
 --raw                Pass output through uncompressed
 --since <days>       Show stats for the last N UTC days including today. Older lifetime totals have no daily history.
+--format <fmt>       With stats, show totals and daily buckets for one output format.
+--csv                With stats, export daily buckets as date,runs,rawTokens,compressedTokens,savedTokens.
 --reset              Clear saved local stats (with slim-ctx stats)
 --query <text>       With expand: search the last raw output (2 lines of context)
 --lines <a>-<b>      With expand: show raw lines a-b (max 200 per call)
