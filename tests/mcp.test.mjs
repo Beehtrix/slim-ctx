@@ -12,6 +12,47 @@ test('initialize reports v1.3.0 and tools/list exposes expand_output', async () 
   const list = await handleRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const names = list.result.tools.map((t) => t.name);
   assert.deepEqual(names, ['run_slim', 'compress_text', 'compress_file', 'expand_output', 'get_savings']);
+  for (const tool of list.result.tools.filter((t) => ['run_slim', 'compress_text', 'compress_file'].includes(t.name))) {
+    const limit = tool.inputSchema.properties.maxTokens;
+    assert.equal(limit.type, 'integer');
+    assert.equal(limit.minimum, 1);
+  }
+});
+
+test('invalid maxTokens is rejected before running a command or reading a file', async () => {
+  for (const name of ['run_slim', 'compress_file', 'compress_text']) {
+    const response = await handleRpcMessage({
+      jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name, arguments: { maxTokens: -1 } },
+    });
+    assert.equal(response.result.isError, true);
+    assert.match(response.result.content[0].text, /maxTokens.*positive integer/);
+  }
+});
+
+test('maxTokens applies to text and file bodies while keeping the MCP header', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slim-ctx-budget-'));
+  const prev = process.env.SLIM_CTX_STATS_PATH;
+  process.env.SLIM_CTX_STATS_PATH = path.join(dir, 'stats.json');
+  try {
+    const text = 'x'.repeat(500) + '\nError: oops';
+    const file = path.join(dir, 'example.log');
+    fs.writeFileSync(file, text);
+    for (const [name, input] of [['compress_text', { text }], ['compress_file', { path: file }]]) {
+      const response = await handleRpcMessage({
+        jsonrpc: '2.0', id: 1, method: 'tools/call',
+        params: { name, arguments: { ...input, maxTokens: 10 } },
+      });
+      const [header, body] = response.result.content[0].text.split('\n\n');
+      assert.match(header, /^\[slim-ctx:/);
+      assert.ok(body.length <= 40);
+      assert.match(body, /Error: oops/);
+    }
+  } finally {
+    if (prev === undefined) delete process.env.SLIM_CTX_STATS_PATH;
+    else process.env.SLIM_CTX_STATS_PATH = prev;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('compress_text buffers raw output and expand_output searches and slices omitted lines', async () => {
