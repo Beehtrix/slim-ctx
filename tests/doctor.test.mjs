@@ -101,3 +101,37 @@ test('doctor warns about corrupt stats JSON without exposing file contents', () 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('doctor reports a corrupt MCP config by position and hint, without quoting its contents', () => {
+  const root = mkdtempSync(join(tmpdir(), 'slim-ctx-doc-'));
+  const oldStatsPath = process.env.SLIM_CTX_STATS_PATH;
+  const oldDataDir = process.env.SLIM_CTX_DATA_DIR;
+  try {
+    const dataDir = join(root, 'data');
+    process.env.SLIM_CTX_STATS_PATH = join(dataDir, 'stats.json');
+    process.env.SLIM_CTX_DATA_DIR = dataDir;
+    const home = join(root, 'home');
+    mkdirSync(join(home, '.cursor'), { recursive: true });
+    mkdirSync(join(home, '.lmstudio'), { recursive: true });
+    writeFileSync(join(home, '.cursor', 'mcp.json'), '{"mcpServers": {"x": {"env": {"TOKEN": "sk-secret-123"}, oops}}');
+    writeFileSync(join(home, '.lmstudio', 'mcp.json'), JSON.stringify({ mcpServers: {} }));
+
+    const report = runDoctor({ envOpts: { home, cwd: root, platform: 'linux', env: { PATH: '' } } });
+    const cursor = report.tools.find((t) => t.id === 'cursor');
+    assert.equal(cursor.status, 'error');
+    assert.equal(cursor.configStatus, 'invalid-json');
+    assert.match(cursor.message, /Invalid JSON.*left untouched.*To fix:/);
+    const lmstudio = report.tools.find((t) => t.id === 'lmstudio');
+    assert.equal(lmstudio.configStatus, 'ok');
+
+    const everything = JSON.stringify(report) + formatDoctorReport(report);
+    assert.doesNotMatch(everything, /sk-secret-123|oops/);
+    assert.match(formatDoctorReport(report), /\[error\].*Cursor.*Invalid JSON/);
+  } finally {
+    if (oldStatsPath === undefined) delete process.env.SLIM_CTX_STATS_PATH;
+    else process.env.SLIM_CTX_STATS_PATH = oldStatsPath;
+    if (oldDataDir === undefined) delete process.env.SLIM_CTX_DATA_DIR;
+    else process.env.SLIM_CTX_DATA_DIR = oldDataDir;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
