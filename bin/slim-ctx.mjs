@@ -10,6 +10,8 @@ import { checkForUpdate, getCachedUpdateInfo, performUpdate } from '../src/updat
 import { handlePreToolUseHook } from '../src/hook.js';
 import { formatDoctorReport, runDoctor } from '../src/doctor.js';
 import { expandRaw, loadLastRaw, parseLineRange, saveLastRaw } from '../src/expand.js';
+import { COMMANDS, SHELLS, formatHelp } from '../src/cli-metadata.js';
+import { generateCompletions } from '../src/completions.js';
 
 function parseArgs(argv) {
   const opts = {
@@ -43,7 +45,7 @@ function parseArgs(argv) {
       opts.command.push(arg);
       continue;
     }
-    if (i === 0 && ['init', 'install', 'uninstall', 'stats', 'update', 'doctor', 'expand'].includes(arg)) {
+    if (i === 0 && Object.hasOwn(COMMANDS, arg)) {
       opts.subcommand = arg === 'install' ? 'init' : arg;
       continue;
     }
@@ -139,46 +141,24 @@ function readStdin() {
 }
 
 function printHelp() {
-  console.log(`Usage:
-  slim-ctx init [--dry-run] [--target <ids>]  Auto-install into detected AI tools
-  slim-ctx uninstall [--dry-run]              Remove slim-ctx from AI tool configs
-  slim-ctx stats [--json | --csv] [--format <fmt>] [--since <days> | --reset]  Show local token savings
-  slim-ctx doctor [--json]                    Check detected AI tools, PATH, hook & updates
-  slim-ctx expand [--query <text>] [--regex] [--context <n>] [--lines <start>-<end>]  Inspect omitted lines from the last run
-  slim-ctx update [--check] [--json]          Check GitHub and refresh cached copy
-  slim-ctx [options] -- <command>             Run a command and compress its output
-  <command> | slim-ctx [options]              Compress piped stdout/stderr
-  slim-ctx --mcp                              Start zero-dep stdio MCP server
-  slim-ctx --hook                             Claude Code PreToolUse Bash auto-wrap hook
-
-Installer targets (--target):
-  claude-code, claude-hook, claude-desktop, cursor, codex, gemini, antigravity,
-  copilot, vscode, vscode-user, windsurf, opencode, cline, roo-code, zed,
-  lmstudio, amazonq, skill, agy-skill
-
-Options:
-  -f, --format <fmt>   auto | pytest | cargo-test | js-test | playwright-test | cypress | zig | elixir | curl-verbose | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | bazel | json-lines | generic
-  --max-lines <n>      Soft line cap for generic fallback (default: 120)
-  --max-tokens <n>     Soft token cap for output, preserving diagnostics and summaries
-  --file <path>        Compress a log file instead of a command or stdin (reads only the tail)
-  --tail-lines <n>     With --file: number of trailing lines to read (default: 4000)
-  --context <n>        Unchanged lines kept around git diff hunks (default: 2)
-  --keep-pattern <re>  Always keep raw lines matching this regex (repeatable)
-  --no-stats           Omit the token-savings header line
-  --stats-only         Print only the token-savings line (with --json: stats without the output)
-  --json               Output structured JSON { format, output, stats }
-  --raw                Disable compression (pass output straight through)
-  --quiet-on-pass      Keep only the concise summary when a clean command passes
-  --dry-run            Preview config edits without writing files
-  --check              Only check for updates without refreshing cache
-  --reset              Reset saved local stats (with \`slim-ctx stats\`)
-  --query <text>       With \`expand\`: search the last raw output (2 lines of context)
-  --lines <a>-<b>      With \`expand\`: show raw lines a-b (max 200 per call)
-  -h, --help           Show this help`);
+  console.log(formatHelp());
 }
 
 async function main() {
-  const opts = parseArgs(process.argv.slice(2));
+  // Handle completion generation before parsing flags that may perform work.
+  const args = process.argv.slice(2);
+  if (args[0] === 'completions') {
+    if (args.length === 2 && ['-h', '--help'].includes(args[1])) {
+      printHelp();
+      return;
+    }
+    if (args.length !== 2 || !SHELLS.includes(args[1])) {
+      throw new Error('completions requires one of: ' + SHELLS.join(', '));
+    }
+    process.stdout.write(generateCompletions(args[1]));
+    return;
+  }
+  const opts = parseArgs(args);
   if (opts.help) {
     printHelp();
     process.exit(0);

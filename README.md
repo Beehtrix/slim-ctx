@@ -35,6 +35,32 @@ slim-ctx update            # check GitHub and update to the latest commit
 
 You can also pipe straight into it: `docker logs api --tail 500 | slim-ctx`.
 
+## Shell tab completion
+
+The CLI can print a static completion script for Bash, Zsh, Fish or PowerShell.
+Run the line for your shell to enable completions for this session:
+
+```bash
+# Bash
+source <(slim-ctx completions bash)
+
+# Zsh (after compinit)
+source <(slim-ctx completions zsh)
+```
+
+```fish
+slim-ctx completions fish | source
+```
+
+```powershell
+slim-ctx completions pwsh > slim-ctx-completions.ps1
+. ./slim-ctx-completions.ps1
+```
+
+To keep completions across sessions, save the script and source it from your
+shell's startup configuration. Generation only prints the script; it does not
+edit your shell configuration or run the command being completed.
+
 ## Supported outputs
 
 `pytest` · `cargo test` · `vitest` · `jest` · `node --test` · Playwright test runner · Cypress · `zig build` / `zig test` · Elixir `mix` / ExUnit · `curl -v` · `go test` · `tsc` · `eslint` · `ruff` · `unity` / `dotnet` · `roblox` · `git log` · `git diff` · `git status` · `rg`/`grep` · Playwright snapshots · build logs · Docker build logs · GitHub Actions logs (`gh-actions`) · Bazel build/test logs (`bazel`) · NDJSON logs · timestamped logs
