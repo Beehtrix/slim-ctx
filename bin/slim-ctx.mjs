@@ -91,6 +91,11 @@ function parseArgs(argv) {
       opts.maxTokens = Number(argv[i + 1]);
       i += 1;
       if (!isValidTokenBudget(opts.maxTokens)) throw new Error('--max-tokens requires a positive integer');
+    } else if (arg === '--drop-pattern') {
+      if (argv[i + 1] === undefined) throw new Error('--drop-pattern requires a regular expression');
+      compileKeepPatterns([argv[i + 1]], 'drop pattern');
+      (opts.dropPatterns ??= []).push(argv[i + 1]);
+      i += 1;
     } else if (arg === '--keep-pattern') {
       if (argv[i + 1] === undefined) throw new Error('--keep-pattern requires a regular expression');
       compileKeepPatterns([argv[i + 1]]);
@@ -164,6 +169,7 @@ Options:
   --tail-lines <n>     With --file: number of trailing lines to read (default: 4000)
   --context <n>        Unchanged lines kept around git diff hunks (default: 2)
   --keep-pattern <re>  Always keep raw lines matching this regex (repeatable)
+  --drop-pattern <re>  Drop raw lines matching this regex, except error lines (repeatable)
   --no-stats           Omit the token-savings header line
   --stats-only         Print only the token-savings line (with --json: stats without the output)
   --json               Output structured JSON { format, output, stats }
@@ -327,6 +333,7 @@ async function main() {
     contextLines: opts.contextLines,
     quietOnPass: opts.quietOnPass,
     keepPatterns: opts.keepPatterns,
+    dropPatterns: opts.dropPatterns,
     exitCode: exitCode ?? 0,
   });
   recordRun(result);

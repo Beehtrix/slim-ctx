@@ -1342,3 +1342,59 @@ test('CLI --keep-pattern is repeatable and rejects an invalid regex before runni
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('dropPatterns removes matching noise, counts it, and never drops error lines or keepPatterns lines', () => {
+  const raw = [
+    'GET /healthz 200 1ms',
+    'service started',
+    'GET /healthz 200 2ms',
+    'GET /healthz 500 error: upstream failed',
+    '[telemetry] sent batch 1',
+    '[telemetry] sent batch 2 [AUDIT]',
+    'done',
+  ].join('\n');
+
+  const plain = compressOutput(raw, { format: 'generic' });
+  const dropped = compressOutput(raw, { format: 'generic', dropPatterns: [/GET \/healthz/, '^\\[telemetry\\]'], keepPatterns: [/\[AUDIT\]/] });
+  assert.match(dropped.output, /\.\.\. \(3 lines dropped by drop-pattern\)/);
+  assert.doesNotMatch(dropped.output, /healthz 200|sent batch 1/);
+  assert.match(dropped.output, /healthz 500 error: upstream failed/);
+  assert.match(dropped.output, /sent batch 2 \[AUDIT\]/);
+  assert.match(dropped.output, /service started/);
+  assert.match(dropped.output, /done/);
+  // Stats still measure the original text
+  assert.equal(dropped.stats.rawLines, 7);
+  assert.equal(dropped.stats.rawTokens, plain.stats.rawTokens);
+  assert.ok(dropped.stats.slimTokens < plain.stats.slimTokens + 20);
+
+  // Default output is unchanged
+  assert.equal(compressOutput(raw, { format: 'generic', dropPatterns: [] }).output, plain.output);
+  assert.throws(() => compressOutput('x', { dropPatterns: ['['] }), /Invalid drop pattern "\["/);
+});
+
+test('CLI --drop-pattern is repeatable and rejects an invalid regex before running anything', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-drop-'));
+  try {
+    const env = { ...process.env, SLIM_CTX_DATA_DIR: dir, SLIM_CTX_STATS_PATH: join(dir, 'stats.json') };
+    const run = (args, input) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env, input });
+    const input = ['ping ok', 'ping ok 2', 'proxy: connected', 'ERROR: boom at app.js:9', 'build finished'].join('\n');
+
+    const ok = run(['--no-stats', '--drop-pattern', '^ping', '--drop-pattern', 'proxy:'], input);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.doesNotMatch(ok.stdout, /ping ok|proxy:/);
+    assert.match(ok.stdout, /3 lines dropped by drop-pattern/);
+    assert.match(ok.stdout, /ERROR: boom at app\.js:9/);
+    assert.match(ok.stdout, /build finished/);
+
+    const bad = run(['--drop-pattern', '['], input);
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /Invalid drop pattern/);
+    assert.equal(bad.stdout, '');
+
+    const missing = run(['--drop-pattern'], input);
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /--drop-pattern requires a regular expression/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

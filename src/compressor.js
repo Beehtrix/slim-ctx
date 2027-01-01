@@ -1280,12 +1280,13 @@ function compressGeneric(lines, maxLines, preserveDiagnostics) {
 }
 
 /**
- * Compile `keepPatterns` (regular expressions, or strings used as patterns) and throw a clear error for an
+ * Compile `keepPatterns` or `dropPatterns` (regular expressions, or strings used as patterns) and throw a clear error for an
  * invalid one.
  * @param {Array<string|RegExp>} [patterns]
+ * @param {string} [label] Name used in the error message
  * @returns {RegExp[]}
  */
-export function compileKeepPatterns(patterns = []) {
+export function compileKeepPatterns(patterns = [], label = 'keep pattern') {
   return patterns.map((pattern) => {
     try {
       // Drop g and y: their lastIndex state would make repeated test() calls skip lines
@@ -1293,7 +1294,7 @@ export function compileKeepPatterns(patterns = []) {
         ? new RegExp(pattern.source, pattern.flags.replace(/[gy]/g, ''))
         : new RegExp(String(pattern));
     } catch (error) {
-      throw new SyntaxError(`Invalid keep pattern ${JSON.stringify(String(pattern))}: ${error.message}`);
+      throw new SyntaxError(`Invalid ${label} ${JSON.stringify(String(pattern))}: ${error.message}`);
     }
   });
 }
@@ -1310,6 +1311,8 @@ export function compileKeepPatterns(patterns = []) {
  * @param {boolean} [options.quietOnPass] Keep only the concise summary for clean exit-code 0 output
  * @param {number|null} [options.exitCode] Command exit code used by quiet-on-pass
  * @param {Array<string|RegExp>} [options.keepPatterns] Raw lines matching any pattern always stay in the output
+ * @param {Array<string|RegExp>} [options.dropPatterns] Raw lines matching any pattern are removed before compression,
+ *   except lines that look like errors or match keepPatterns
  */
 export function compressOutput(rawText, options = {}) {
   const { maxTokens } = options;
@@ -1317,9 +1320,21 @@ export function compressOutput(rawText, options = {}) {
     throw new RangeError('maxTokens must be a positive integer');
   }
   const keepRegexes = compileKeepPatterns(options.keepPatterns);
+  const dropRegexes = compileKeepPatterns(options.dropPatterns, 'drop pattern');
   const raw = String(rawText ?? '');
   const cleaned = cleanTerminalText(raw);
-  const rawLines = cleaned.split('\n');
+  const allLines = cleaned.split('\n');
+  // Error-looking lines and lines that match a keep pattern are never dropped
+  const rawLines =
+    dropRegexes.length === 0
+      ? allLines
+      : allLines.filter(
+          (line) =>
+            ERROR_LINE_RE.test(line) ||
+            keepRegexes.some((regex) => regex.test(line)) ||
+            !dropRegexes.some((regex) => regex.test(line)),
+        );
+  const droppedCount = allLines.length - rawLines.length;
   const format = options.format && options.format !== 'auto' ? options.format : detectFormat(cleaned);
   const maxLines = options.maxLines ?? 120;
   const contextLines = options.contextLines ?? 2;
@@ -1397,6 +1412,10 @@ export function compressOutput(rawText, options = {}) {
       break;
   }
 
+  if (droppedCount > 0) {
+    resultLines = [`... (${droppedCount} line${droppedCount === 1 ? '' : 's'} dropped by drop-pattern)`, ...resultLines];
+  }
+
   // Repeated GitHub workflow annotations are separate diagnostics.
   if (format !== 'gh-actions') resultLines = collapseConsecutiveDuplicates(resultLines);
 
@@ -1448,7 +1467,7 @@ export function compressOutput(rawText, options = {}) {
     format,
     output,
     stats: {
-      rawLines: rawLines.length,
+      rawLines: allLines.length,
       slimLines: budgetedLines.length,
       rawBytes: utf8Bytes(raw),
       slimBytes: utf8Bytes(output),

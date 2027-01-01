@@ -86,6 +86,7 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 --tail-lines <n>     With --file: number of trailing lines to read (default: 4000)
 --context <n>        Unchanged lines kept around git diff hunks (default: 2)
 --keep-pattern <re>  Always keep raw lines matching this regex (repeatable)
+--drop-pattern <re>  Drop raw lines matching this regex, except error lines (repeatable)
 --no-stats           Omit the token-savings header line
 --stats-only         Print only the token-savings line (with --json: stats without the output)
 --json               Output structured JSON { format, output, stats, exitCode }
