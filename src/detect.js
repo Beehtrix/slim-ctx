@@ -1,3 +1,7 @@
+// Share the transfer and completed-task markers with the build compressor.
+export const JVM_BUILD_PROGRESS_RE =
+  /^[ \t]*(?:\[INFO\][ \t]+Download(?:ing|ed)\b|> Task :\S+[ \t]+(?:UP-TO-DATE|NO-SOURCE)[ \t]*$)/m;
+
 /**
  * Auto-detects noisy command output format so the compressor can preserve
  * exact diagnostics while folding runner-specific boilerplate.
@@ -104,6 +108,7 @@ export function detectFormat(text) {
   }
 
   if (
+    JVM_BUILD_PROGRESS_RE.test(sample) ||
     /^\s*(?:Downloading|Compiling|Installing|Installed|Updating|Packing|Unpacking)\s+/m.test(sample) ||
     /^\s*error\[E\d+\]:/m.test(sample)
   ) {

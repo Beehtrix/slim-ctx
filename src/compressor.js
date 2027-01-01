@@ -4,7 +4,7 @@
  * every error, warning, stack trace header, file path, line number, and summary.
  */
 
-import { detectFormat } from './detect.js';
+import { detectFormat, JVM_BUILD_PROGRESS_RE } from './detect.js';
 
 const ANSI_RE = /\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\)|[@-Z\\-_])/g;
 
@@ -809,12 +809,12 @@ function compressBuild(lines) {
   };
 
   for (const line of lines) {
-    if (
+    const progress =
+      JVM_BUILD_PROGRESS_RE.test(line) ||
       /^\s*(Downloading|Downloaded|Compiling|Installing|Installed|Updating|Packing|Unpacking|Preparing|Collecting|Using cached|Requirement already satisfied|Fresh|Checking|added \d+ packages)\b/i.test(
         line,
-      ) &&
-      !ERROR_LINE_RE.test(line)
-    ) {
+      );
+    if (progress && !ERROR_LINE_RE.test(line) && !/\b(?:warn(?:ings?)?|errors|failures|build success(?:ful)?)\b/i.test(line)) {
       noiseOmitted += 1;
       continue;
     }

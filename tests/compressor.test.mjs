@@ -210,6 +210,60 @@ test('compresses tsc, eslint, and ruff lint output while keeping every diagnosti
   assert.match(ruffRes.output, /Found 2 errors\./);
 });
 
+test('Gradle drops only completed task noise and keeps failing test output', () => {
+  const keep = [
+    '> Task :app:compileKotlin',
+    'w: src/Main.kt:11:8: unused variable',
+    '> Task :app:test FAILED',
+    'CacheTest > expires FAILED',
+    '    java.lang.AssertionError at CacheTest.java:42',
+    'FAILURE: Build failed with an exception.',
+    '* What went wrong:',
+    "Execution failed for task ':app:test'.",
+    'BUILD FAILED in 2s',
+    '3 actionable tasks: 1 executed, 2 up-to-date',
+  ];
+  const raw = [
+    '> Task :app:classes UP-TO-DATE',
+    '> Task :app:processResources NO-SOURCE',
+    ...keep,
+  ].join('\n');
+  const result = compressOutput(raw);
+  assert.equal(result.format, 'build');
+  assert.equal(result.output.split('\n').length, keep.length + 1);
+  assert.deepEqual(result.output.split('\n').slice(1), keep);
+  assert.match(result.output, /^\.\.\. \(2 .*omitted\)/);
+});
+
+test('Maven folds transfers but keeps warnings, compiler errors and the build summary', () => {
+  const keep = [
+    '[INFO] Downloaded with a warning: checksum mismatch',
+    '[WARNING] src/App.java:[2,3] deprecated method',
+    '[ERROR] src/App.java:[4,9] cannot find symbol',
+    '    at org.example.App.main(App.java:4)',
+    '[INFO] BUILD FAILURE',
+    '[INFO] Total time: 0.3 s',
+  ];
+  const raw = [
+    '[INFO] Downloading from central: https://example.org/lib.jar',
+    '[INFO] Downloaded from central: https://example.org/lib.jar (12 kB at 50 kB/s)',
+    ...keep,
+  ].join('\n');
+  const result = compressOutput(raw);
+  assert.equal(result.format, 'build');
+  assert.match(result.output, /^\.\.\. \(2 .*omitted\)/);
+  assert.deepEqual(result.output.split('\n').slice(1), keep);
+});
+
+test('build keeps successful summaries and task lines with a diagnostic suffix', () => {
+  const raw = [
+    '> Task :app:test UP-TO-DATE warning: check config',
+    'BUILD SUCCESSFUL in 1s',
+    '[INFO] BUILD SUCCESS',
+  ].join('\n');
+  assert.equal(compressOutput(raw, { format: 'build' }).output, raw);
+});
+
 test('compresses Unity Editor.log and dotnet build output while preserving CS errors and filename lines', () => {
   const unity = [
     'Mono path[0] = "C:/Unity/Editor/Data/Managed"',
