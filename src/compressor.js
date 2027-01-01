@@ -4,7 +4,7 @@
  * every error, warning, stack trace header, file path, line number, and summary.
  */
 
-import { detectFormat, isFormatterCheck, JVM_BUILD_PROGRESS_RE, GH_ACTIONS_TIMESTAMP_RE } from './detect.js';
+import { detectFormat, isFormatterCheck, JVM_BUILD_PROGRESS_RE, GH_ACTIONS_TIMESTAMP_RE, GIT_TRANSFER_PROGRESS_RE } from './detect.js';
 
 const ANSI_RE = /\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1B\\)|[@-Z\\-_])/g;
 
@@ -533,6 +533,29 @@ function compressGitDiff(lines, contextLines = 2) {
     }
   }
   flushHunk();
+  return out;
+}
+
+function compressGitTransfer(lines) {
+  // Retain each phase's last observed progress (even if the transfer stopped)
+  // and every completed summary. Exact matching keeps custom remote output.
+  let omitted = 0;
+  const out = [];
+  const flush = () => {
+    if (omitted) out.push(`... (${omitted} Git transfer progress lines omitted)`);
+    omitted = 0;
+  };
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = GIT_TRANSFER_PROGRESS_RE.exec(lines[i]);
+    const next = GIT_TRANSFER_PROGRESS_RE.exec(lines[i + 1] ?? '');
+    if (match && !match[2] && next?.[1] === match[1]) {
+      omitted += 1;
+      continue;
+    }
+    flush();
+    out.push(lines[i]);
+  }
+  flush();
   return out;
 }
 
@@ -1319,8 +1342,13 @@ export function compressOutput(rawText, options = {}) {
   const keepRegexes = compileKeepPatterns(options.keepPatterns);
   const raw = String(rawText ?? '');
   const cleaned = cleanTerminalText(raw);
-  const rawLines = cleaned.split('\n');
-  const format = options.format && options.format !== 'auto' ? options.format : detectFormat(cleaned);
+  let format = options.format && options.format !== 'auto' ? options.format : detectFormat(cleaned);
+  // Git progress uses standalone CR updates; exposing segments only in this
+  // format prevents a progress update from swallowing an intervening diagnostic.
+  const transferText = raw.replace(/\r(?!\n)/g, '\n');
+  if ((!options.format || options.format === 'auto') && format === 'generic' &&
+      detectFormat(cleanTerminalText(transferText)) === 'git-transfer') format = 'git-transfer';
+  const rawLines = (format === 'git-transfer' ? cleanTerminalText(transferText) : cleaned).split('\n');
   const maxLines = options.maxLines ?? 120;
   const contextLines = options.contextLines ?? 2;
 
@@ -1352,6 +1380,9 @@ export function compressOutput(rawText, options = {}) {
       break;
     case 'git-diff':
       resultLines = compressGitDiff(rawLines, contextLines);
+      break;
+    case 'git-transfer':
+      resultLines = compressGitTransfer(rawLines);
       break;
     case 'git-status':
       resultLines = compressGitStatus(rawLines);
@@ -1398,7 +1429,7 @@ export function compressOutput(rawText, options = {}) {
   }
 
   // Repeated GitHub workflow annotations are separate diagnostics.
-  if (format !== 'gh-actions') resultLines = collapseConsecutiveDuplicates(resultLines);
+  if (format !== 'gh-actions' && format !== 'git-transfer') resultLines = collapseConsecutiveDuplicates(resultLines);
 
   // Strip consecutive blank lines
   const finalLines = [];

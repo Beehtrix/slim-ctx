@@ -1342,3 +1342,85 @@ test('CLI --keep-pattern is repeatable and rejects an invalid regex before runni
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('git transfer folds progress while preserving completed and unfinished phases', () => {
+  const raw = [
+    "Cloning into 'example'...",
+    'remote: Enumerating objects: 5, done.',
+    'remote: Counting objects: 20% (1/5)\rremote: Counting objects: 40% (2/5)\rremote: Counting objects: 100% (5/5), done.     ',
+    'remote: Total 5 (delta 0), reused 0 (delta 0)',
+    'Receiving objects: 20% (1/5)\rReceiving objects: 40% (2/5)',
+    'fatal: early EOF',
+    'error: index-pack failed',
+  ].join('\n');
+  const expected = [
+    "Cloning into 'example'...",
+    'remote: Enumerating objects: 5, done.',
+    '... (2 Git transfer progress lines omitted)',
+    'remote: Counting objects: 100% (5/5), done.     ',
+    'remote: Total 5 (delta 0), reused 0 (delta 0)',
+    '... (1 Git transfer progress lines omitted)',
+    'Receiving objects: 40% (2/5)',
+    'fatal: early EOF',
+    'error: index-pack failed',
+  ].join('\n');
+  const result = compressOutput(raw);
+  assert.equal(result.format, 'git-transfer');
+  assert.equal(result.output, expected);
+  assert.equal(compressOutput(raw, { format: 'git-transfer' }).output, expected);
+});
+
+test('git transfer keeps diagnostics on CR segments and exact ref summaries', () => {
+  const raw = [
+    'Enumerating objects: 3, done.',
+    'Counting objects: 33% (1/3)\rremote: warning: see src/a.js:12:3\rCounting objects: 66% (2/3)\rCounting objects: 100% (3/3), done.',
+    'remote: Counting objects: 50% (1/2) warning: check config',
+    'Writing objects: 20% (1/5)\rWriting objects: 100% (5/5), 2.30 KiB | 10.00 MiB/s, done.',
+    'Total 3 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)',
+    'To example.git',
+    ' ! [rejected]       main -> main (non-fast-forward)',
+    'error: failed to push some refs to example.git',
+    'hint: updates were rejected',
+    'hint: updates were rejected',
+  ].join('\r\n');
+  const result = compressOutput(raw);
+  assert.equal(result.format, 'git-transfer');
+  for (const line of [
+    'remote: warning: see src/a.js:12:3',
+    'remote: Counting objects: 50% (1/2) warning: check config',
+    'Counting objects: 100% (3/3), done.',
+    'Writing objects: 100% (5/5), 2.30 KiB | 10.00 MiB/s, done.',
+    'Total 3 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)',
+    'To example.git',
+    ' ! [rejected]       main -> main (non-fast-forward)',
+    'error: failed to push some refs to example.git',
+  ]) assert.ok(result.output.split('\n').includes(line), line);
+  assert.equal(result.output.split('\n').filter((line) => line === 'hint: updates were rejected').length, 2);
+});
+
+test('git transfer detection is conservative and leaves unrecognized lines intact', () => {
+  const generic = 'Counting objects: 20% (1/5)\nCounting objects: 40% (2/5)\nJob finished';
+  assert.equal(compressOutput(generic).format, 'generic');
+  const raw = 'remote: Counting objects: 20% (1/5) - src/a.js:12\nCounting objects: 999% (1/5)\nUpdating assets';
+  assert.equal(compressOutput(raw, { format: 'git-transfer' }).output, raw);
+});
+
+test('git transfer is available in MCP format schema and installed CLI interface', async () => {
+  const text = buildFixtures().find((fixture) => fixture.name.startsWith('git clone')).raw;
+  const list = await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  for (const tool of list.result.tools.filter((tool) => ['run_slim', 'compress_text', 'compress_file'].includes(tool.name))) {
+    assert.ok(tool.inputSchema.properties.format.enum.includes('git-transfer'));
+  }
+  const expected = compressOutput(text);
+  const dir = mkdtempSync(join(tmpdir(), 'slim-git-transfer-'));
+  try {
+    const output = JSON.parse(execFileSync(process.execPath, [BIN, '--json', '--format', 'git-transfer'], {
+      input: text, encoding: 'utf8', env: { ...process.env, SLIM_CTX_STATS_PATH: join(dir, 'stats.json') },
+    }));
+    assert.equal(output.format, 'git-transfer');
+    assert.equal(output.output, expected.output);
+    assert.ok(output.stats.savedPct > 80);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

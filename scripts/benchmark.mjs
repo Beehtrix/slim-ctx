@@ -344,6 +344,18 @@ export function buildFixtures() {
     { name: 'vitest (80 pass, 1 fail)', raw: jsTest },
     { name: 'go test (90 pass, 1 fail)', raw: goTest },
     { name: 'git log (30 commits)', raw: gitLog },
+    {
+      name: 'git clone (object transfer progress)',
+      raw: [
+        "Cloning into 'example'...",
+        'remote: Enumerating objects: 100, done.',
+        ...Array.from({ length: 100 }, (_, i) => `remote: Counting objects: ${i}% (${i}/100)`),
+        'remote: Counting objects: 100% (100/100), done.',
+        'remote: Total 100 (delta 0), reused 0 (delta 0)',
+        ...Array.from({ length: 100 }, (_, i) => `Receiving objects: ${i}% (${i}/100)`),
+        'Receiving objects: 100% (100/100), 32.00 KiB | 256.00 KiB/s, done.',
+      ].join('\n'),
+    },
     { name: 'git diff (1 hunk, wide context)', raw: diffLines },
     { name: 'eslint (45 clean, 2 issues)', raw: lintOut },
     { name: 'unity / dotnet (60 imports, 2 err)', raw: unityLog },

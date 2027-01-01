@@ -9,6 +9,18 @@ export const JVM_BUILD_PROGRESS_RE =
 
 export const GH_ACTIONS_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z[ \t]/;
 
+// Match only Git's numeric object-transfer progress, not arbitrary remote
+// messages or similarly prefixed errors. Completed phase rows are summaries.
+export const GIT_TRANSFER_PROGRESS_RE =
+  /^((?:remote: )?(?:(?:Counting|Compressing|Receiving|Writing) objects|Resolving deltas)):[ \t]+(?:100|\d{1,2})%[ \t]+\(\d+\/\d+\)(?:,[ \t]+[\d.]+[ \t]+(?:bytes|[KMGT]iB)(?:[ \t]+\|[ \t]+[\d.]+[ \t]+(?:bytes|[KMGT]iB)\/s)?)?(,[ \t]+done\.)?[ \t]*$/;
+
+function isGitTransfer(sample) {
+  const lines = sample.split(/\r\n|\n|\r/);
+  const phases = new Set(lines.map((line) => GIT_TRANSFER_PROGRESS_RE.exec(line)?.[1]).filter(Boolean));
+  return phases.size >= 2 || (phases.size >= 1 &&
+    lines.some((line) => /^(?:Cloning into '.+'\.\.\.|(?:remote: )?Enumerating objects: \d+, done\.|(?:remote: )?Total \d+ \(delta \d+\), reused \d+ \(delta \d+\)(?:, pack-reused \d+(?: \(from \d+\))?)?)[ \t]*$/.test(line)));
+}
+
 export function detectFormat(text) {
   const sample = text.slice(0, 12_000);
 
@@ -29,6 +41,8 @@ export function detectFormat(text) {
   ) {
     return 'git-status';
   }
+
+  if (isGitTransfer(sample)) return 'git-transfer';
 
   // Playwright / browser accessibility tree snapshots (`- role "label" [ref=e12]:`)
   if (
