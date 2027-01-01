@@ -476,6 +476,37 @@ function compressElixir(lines) {
   return out;
 }
 
+// k6 / wrk load tests: fold the ASCII logo, the per-second `running (...)` ticks and progress bars, and the
+// passing `✓` check rows. Startup config, failed checks and thresholds (`✗`), the metrics summary, error
+// lines and the final tick stay.
+const K6_LOGO_RE = /^[\s/\\|_‾()]{6,}(?:\.io)?\s*$/;
+const K6_TICK_RE = /^running \([\d.ms]+\), (?!0+\/)\d+\/\d+ VUs/;
+const K6_BAR_RE = /^\S+\s+\[\s*(?!100%)\d+%\s*\]/;
+
+function compressLoadTest(lines) {
+  const out = [];
+  let omitted = 0;
+  const flush = () => {
+    if (omitted > 0) {
+      out.push(`... (${omitted} progress and passing check lines omitted)`);
+      omitted = 0;
+    }
+  };
+  for (const line of lines) {
+    const fold =
+      !ERROR_LINE_RE.test(line) &&
+      (K6_LOGO_RE.test(line) || K6_TICK_RE.test(line) || K6_BAR_RE.test(line) || /^\s{2,}✓ (?!')/.test(line));
+    if (fold) {
+      omitted += 1;
+      continue;
+    }
+    flush();
+    out.push(line);
+  }
+  flush();
+  return out;
+}
+
 function compressGitDiff(lines, contextLines = 2) {
   const out = [];
   let hunkLines = [];
@@ -1349,6 +1380,9 @@ export function compressOutput(rawText, options = {}) {
       break;
     case 'elixir':
       resultLines = compressElixir(rawLines);
+      break;
+    case 'load-test':
+      resultLines = compressLoadTest(rawLines);
       break;
     case 'git-diff':
       resultLines = compressGitDiff(rawLines, contextLines);

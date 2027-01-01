@@ -1342,3 +1342,64 @@ test('CLI --keep-pattern is repeatable and rejects an invalid regex before runni
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('folds k6 logo, ticks and passing checks but keeps config, failed checks, thresholds and metrics', () => {
+  const raw = [
+    '          /\\      |‾‾| /‾‾/   /‾‾/',
+    '     /\\  /  \\     |  |/  /   /  /',
+    '  / __________ \\  |__| \\__\\ \\_____/ .io',
+    '',
+    '  execution: local',
+    '     script: test.js',
+    '  scenarios: (100.00%) 1 scenario, 10 max VUs, 40s max duration',
+    ...Array.from({ length: 8 }, (_, i) => `running (0m0${i}.0s), 10/10 VUs, ${i * 12} complete and 0 interrupted iterations`),
+    'default   [  30% ] 10 VUs  03.0s/10s',
+    'default   [  60% ] 10 VUs  06.0s/10s',
+    'running (0m10.0s), 00/10 VUs, 120 complete and 0 interrupted iterations',
+    'default ✓ [ 100% ] 10 VUs  10s',
+    '     ✓ status is 200',
+    '     ✗ body ok',
+    '      ↳  95% — ✓ 114 / ✗ 6',
+    '     checks.........................: 95.00% ✓ 114 ✗ 6',
+    '     http_req_duration..............: avg=110ms p(95)=620ms p(99)=900ms',
+    "     ✓ 'rate<0.1' rate=0.05",
+    "     ✗ 'p(95)<500' p(95)=620ms",
+    "ERRO[0010] thresholds on metrics 'http_req_duration' have been crossed",
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'load-test');
+  assert.match(output, /progress and passing check lines omitted/);
+  assert.doesNotMatch(output, /running \(0m03\.0s\)|\[  30% \]|\|‾‾\|/);
+  for (const kept of [
+    'execution: local',
+    'script: test.js',
+    'scenarios: (100.00%) 1 scenario',
+    'running (0m10.0s), 00/10 VUs, 120 complete',
+    '✗ body ok',
+    '↳  95% — ✓ 114 / ✗ 6',
+    'checks.........................: 95.00%',
+    'p(95)=620ms p(99)=900ms',
+    "✓ 'rate<0.1' rate=0.05",
+    "✗ 'p(95)<500' p(95)=620ms",
+    "thresholds on metrics 'http_req_duration' have been crossed",
+  ]) {
+    assert.ok(output.includes(kept), `missing: ${kept}`);
+  }
+  assert.doesNotMatch(output, /✓ status is 200/);
+});
+
+test('detects a wrk run and does not detect load-test for a lone running line', () => {
+  const wrk = [
+    'Running 10s test @ http://localhost:8080',
+    '  2 threads and 10 connections',
+    '  Thread Stats   Avg      Stdev     Max   +/- Stdev',
+    '    Latency    12.3ms    4.1ms  90.0ms   88.00%',
+    '  Non-2xx or 3xx responses: 12',
+    'Requests/sec:   812.10',
+  ].join('\n');
+  const result = compressOutput(wrk);
+  assert.equal(result.format, 'load-test');
+  assert.match(result.output, /Non-2xx or 3xx responses: 12/);
+  assert.match(result.output, /Requests\/sec:   812\.10/);
+  assert.notEqual(compressOutput('running (fast), keep going\nok').format, 'load-test');
+});

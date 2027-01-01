@@ -225,6 +225,29 @@ export function buildFixtures() {
     'Job completed: failure',
   ].map((line, i) => `2026-12-29T06:24:13.${String(i).padStart(9, '0')}Z ${line}`).join('\n');
 
+  // k6 run with per-second ticks and a failed threshold.
+  const k6Log = [
+    '          /\\      |‾‾| /‾‾/   /‾‾/',
+    '     /\\  /  \\     |  |/  /   /  /',
+    '    /  \\/    \\    |     (   /   ‾‾\\',
+    '   /          \\   |  |\\  \\ |  (‾)  |',
+    '  / __________ \\  |__| \\__\\ \\_____/ .io',
+    '',
+    '  execution: local',
+    '     script: test.js',
+    '  scenarios: (100.00%) 1 scenario, 10 max VUs, 40s max duration',
+    ...Array.from({ length: 30 }, (_, i) => `running (${String(i).padStart(2, '0')}.0s), 10/10 VUs, ${i * 12} complete and 0 interrupted iterations`),
+    ...Array.from({ length: 30 }, (_, i) => `default   [ ${String(i * 3).padStart(3, ' ')}% ] 10 VUs  ${String(i).padStart(2, '0')}.0s/30s`),
+    'running (30.0s), 00/10 VUs, 360 complete and 0 interrupted iterations',
+    '     ✓ status is 200',
+    '     ✗ body ok',
+    '      ↳  95% — ✓ 342 / ✗ 18',
+    '     checks.........................: 95.00% ✓ 342 ✗ 18',
+    '     http_req_duration..............: avg=110ms p(95)=620ms p(99)=900ms',
+    "     ✗ 'p(95)<500' p(95)=620ms",
+    'ERRO[0030] thresholds on metrics \'http_req_duration\' have been crossed',
+  ].join('\n');
+
   // 14. Bazel build/test run with progress chatter and one failing test target.
   const bazelLog = [
     'Loading: 0 packages loaded',
@@ -365,6 +388,7 @@ export function buildFixtures() {
     { name: 'zig test (50 pass, 1 error)', raw: zigRun },
     { name: 'cypress run (40 pass, 1 fail)', raw: cypressRun },
     { name: 'mix test (1800 pass, 1 fail)', raw: elixirRun },
+    { name: 'k6 run (30 ticks, failed threshold)', raw: k6Log },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
     { name: 'GitHub Actions (runner metadata, failed step)', raw: actionsLog },
     { name: 'Bazel build/test (progress chatter, 1 failed target)', raw: bazelLog },

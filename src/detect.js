@@ -104,6 +104,17 @@ export function detectFormat(text) {
     return 'gh-actions';
   }
 
+  // k6 run: the `running (..), n/m VUs` ticks, the scenarios block or the http_req_* summary metrics; wrk:
+  // its `Running Ns test @ url` banner with the thread stats
+  if (
+    /^running \([\d.ms]+\), \d+\/\d+ VUs/m.test(sample) ||
+    (/^\s*scenarios: \(/m.test(sample) && /^\s*execution: /m.test(sample)) ||
+    /^\s*http_req_duration\.{2,}:/m.test(sample) ||
+    (/^Running \d+[smh] test @ /m.test(sample) && /^\s+Thread Stats /m.test(sample))
+  ) {
+    return 'load-test';
+  }
+
   // Bazel build/test logs: action progress, INFO banners or test results. Checked
   // before the search heuristic: Bazel compiler diagnostics look like `path:line:col`.
   const bazelProgress = /^\[\d[\d,]* \/ [\d,]+\] /m.test(sample) ||
