@@ -29,6 +29,7 @@ jobs:
           cp src/compressor.js _site/src/compressor.js
           cp src/detect.js _site/src/detect.js
           cp assets/side-by-side.jpg _site/assets/side-by-side.jpg
+          cp assets/hero-visual.jpg _site/assets/hero-visual.jpg
           sed -i "s|./src/compressor.js|./src/compressor.js?v=${{ github.sha }}|g" _site/index.html
           sed -i "s|./detect.js|./detect.js?v=${{ github.sha }}|g" _site/src/compressor.js
       - uses: actions/upload-pages-artifact@v3
