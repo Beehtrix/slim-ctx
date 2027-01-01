@@ -7,9 +7,9 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { handleRpcMessage } from '../src/mcp.js';
 
-test('initialize reports v1.3.0 and tools/list exposes expand_output', async () => {
+test('initialize reports v1.4.0 and tools/list exposes expand_output', async () => {
   const init = await handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
-  assert.equal(init.result.serverInfo.version, '1.3.0');
+  assert.equal(init.result.serverInfo.version, '1.4.0');
 
   const list = await handleRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const names = list.result.tools.map((t) => t.name);
