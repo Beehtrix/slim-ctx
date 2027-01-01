@@ -3,7 +3,7 @@ import { compressOutput, formatStatsLine, isValidTokenBudget } from '../src/comp
 import { runCommand } from '../src/runner.js';
 import { startMcpServer } from '../src/mcp.js';
 import { runInstall, runUninstall } from '../src/installer.js';
-import { formatStatsReport, loadStats, recordRun, resetStats } from '../src/stats.js';
+import { filterStatsByFormat, formatStatsCsv, formatStatsReport, loadStats, recordRun, resetStats } from '../src/stats.js';
 import { checkForUpdate, getCachedUpdateInfo, performUpdate } from '../src/updater.js';
 import { handlePreToolUseHook } from '../src/hook.js';
 import { formatDoctorReport, runDoctor } from '../src/doctor.js';
@@ -21,13 +21,16 @@ function parseArgs(argv) {
     contextLines: 2,
     stats: true,
     json: false,
+    csv: false,
     raw: false,
+    quietOnPass: false,
     mcp: false,
     hook: false,
     help: false,
     query: null,
     lines: null,
     expandError: null,
+    regex: false,
     command: [],
   };
 
@@ -67,8 +70,12 @@ function parseArgs(argv) {
       opts.stats = false;
     } else if (arg === '--json') {
       opts.json = true;
+    } else if (arg === '--csv') {
+      opts.csv = true;
     } else if (arg === '--raw') {
       opts.raw = true;
+    } else if (arg === '--quiet-on-pass') {
+      opts.quietOnPass = true;
     } else if ((arg === '-f' || arg === '--format') && argv[i + 1]) {
       opts.format = argv[i + 1];
       i += 1;
@@ -82,6 +89,8 @@ function parseArgs(argv) {
     } else if (arg === '--context' && argv[i + 1]) {
       opts.contextLines = Math.max(0, Number(argv[i + 1]) || 2);
       i += 1;
+    } else if (arg === '--regex') {
+      opts.regex = true;
     } else if (arg === '--query') {
       if (argv[i + 1] === undefined) opts.expandError = '--query needs a value';
       else { opts.query = argv[i + 1]; i += 1; }
@@ -113,9 +122,9 @@ function printHelp() {
   console.log(`Usage:
   slim-ctx init [--dry-run] [--target <ids>]  Auto-install into detected AI tools
   slim-ctx uninstall [--dry-run]              Remove slim-ctx from AI tool configs
-  slim-ctx stats [--json] [--since <days> | --reset]  Show local token savings
+  slim-ctx stats [--json | --csv] [--format <fmt>] [--since <days> | --reset]  Show local token savings
   slim-ctx doctor [--json]                    Check detected AI tools, PATH, hook & updates
-  slim-ctx expand [--query <text>] [--lines <start>-<end>]  Inspect omitted lines from the last run
+  slim-ctx expand [--query <text>] [--regex] [--context <n>] [--lines <start>-<end>]  Inspect omitted lines from the last run
   slim-ctx update [--check] [--json]          Check GitHub and refresh cached copy
   slim-ctx [options] -- <command>             Run a command and compress its output
   <command> | slim-ctx [options]              Compress piped stdout/stderr
@@ -128,13 +137,14 @@ Installer targets (--target):
   lmstudio, amazonq, skill, agy-skill
 
 Options:
-  -f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | json-lines | generic
+  -f, --format <fmt>   auto | pytest | cargo-test | js-test | playwright-test | curl-verbose | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | bazel | json-lines | generic
   --max-lines <n>      Soft line cap for generic fallback (default: 120)
   --max-tokens <n>     Soft token cap for output, preserving diagnostics and summaries
   --context <n>        Unchanged lines kept around git diff hunks (default: 2)
   --no-stats           Omit the token-savings header line
   --json               Output structured JSON { format, output, stats }
   --raw                Disable compression (pass output straight through)
+  --quiet-on-pass      Keep only the concise summary when a clean command passes
   --dry-run            Preview config edits without writing files
   --check              Only check for updates without refreshing cache
   --reset              Reset saved local stats (with \`slim-ctx stats\`)
@@ -204,7 +214,7 @@ async function main() {
       console.error('No previous raw output saved yet. Run a command with `slim-ctx -- <cmd>` first, then `slim-ctx expand`.');
       process.exit(1);
     }
-    console.log(expandRaw(raw, { query: opts.query, startLine: range?.startLine, endLine: range?.endLine }));
+    console.log(expandRaw(raw, { query: opts.query, startLine: range?.startLine, endLine: range?.endLine, context: opts.contextLines, regex: opts.regex }));
     process.exit(0);
   }
   if (opts.subcommand === 'doctor') {
@@ -214,13 +224,16 @@ async function main() {
   }
   if (opts.subcommand === 'stats') {
     if (opts.reset && opts.since) throw new Error('Cannot combine --since with --reset');
+    if (opts.csv && (opts.json || opts.reset)) throw new Error('Cannot combine --csv with --json or --reset');
     if (opts.reset) {
       resetStats();
       console.log('Local slim-ctx stats reset.');
       process.exit(0);
     }
-    const stats = loadStats(opts.since);
-    if (opts.json) {
+    const stats = filterStatsByFormat(loadStats(opts.since), opts.format);
+    if (opts.csv) {
+      console.log(formatStatsCsv(stats));
+    } else if (opts.json) {
       console.log(JSON.stringify(stats, null, 2));
     } else {
       console.log(formatStatsReport(stats));
@@ -282,6 +295,8 @@ async function main() {
     maxLines: opts.maxLines,
     maxTokens: opts.maxTokens,
     contextLines: opts.contextLines,
+    quietOnPass: opts.quietOnPass,
+    exitCode: exitCode ?? 0,
   });
   recordRun(result);
 
