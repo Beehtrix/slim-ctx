@@ -26,6 +26,7 @@ npm install -g github:GreatJack12/slim-ctx
 
 ```bash
 slim-ctx -- npm test       # wrap any command (keeps exit code; add --raw to skip)
+slim-ctx stats --since 7 --json  # today and six previous UTC days, using daily counters recorded since upgrade
 slim-ctx stats             # view local token savings (no telemetry)
 slim-ctx expand --query <text>  # inspect omitted lines from the last run (or --lines 10-40)
 slim-ctx doctor            # check detected AI tools, PATH, hook & updates
@@ -82,6 +83,7 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 --no-stats           Omit the token-savings header line
 --json               Output structured JSON { format, output, stats, exitCode }
 --raw                Pass output through uncompressed
+--since <days>       Show stats for the last N UTC days including today. Older lifetime totals have no daily history.
 --reset              Clear saved local stats (with slim-ctx stats)
 --query <text>       With expand: search the last raw output (2 lines of context)
 --lines <a>-<b>      With expand: show raw lines a-b (max 200 per call)
