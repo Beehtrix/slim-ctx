@@ -8,7 +8,10 @@ workflows, and the web playground at
 
 - **CLI & MCP server:** Node.js 20+ on Windows, macOS, and Linux. Output is
   plain UTF-8 text with `NO_COLOR=1` passed to wrapped child processes, so it
-  works cleanly with terminal screen readers and high-contrast themes.
+  works cleanly with terminal screen readers and high-contrast themes. Set
+  `NO_COLOR=1` to also strip terminal escape sequences when displaying saved
+  output with `slim-ctx expand`. The saved raw log is unchanged; explicit
+  `--raw` output remains unmodified unless `--redact` is requested.
 - **Web playground (`index.html`):** Modern desktop and mobile browsers.
 
 ## What We Support
