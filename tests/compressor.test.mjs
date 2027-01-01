@@ -406,3 +406,21 @@ test('MCP server responds to initialize, tools/list, compress_text, compress_fil
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('package installs fold progress without losing summaries or dependency warnings', () => {
+  for (const [progress, ...keep] of [
+    ['npm http fetch GET 200 https://registry.npmjs.org/a 21ms', 'npm WARN ERESOLVE overriding peer dependency',
+      'added 20 packages, and audited 21 packages in 1s', '2 high severity vulnerabilities'],
+    ['Progress: resolved 40, reused 8, downloaded 2, added 1',
+      'Progress: resolved 40, reused 8, downloaded 32, added 40, done', 'ERR_PNPM_PEER_DEP_ISSUES'],
+    ['Collecting widget==1.0', 'Using cached widget: WARNING conflict with other',
+      'ERROR: Cannot install widget because these package versions have conflicting dependencies.'],
+    ['Using cached widget-1.0.whl', 'Successfully installed widget-1.0'],
+    ['Downloading widget (1.2MiB)', 'Installed 12 packages in 80ms'],
+  ]) {
+    const result = compressOutput([progress, ...keep].join('\n'));
+    assert.equal(result.format, 'build');
+    assert.ok(!result.output.includes(progress));
+    for (const line of keep) assert.ok(result.output.includes(line), line);
+  }
+});

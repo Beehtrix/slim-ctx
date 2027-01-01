@@ -188,6 +188,13 @@ export function buildFixtures() {
     { name: 'roblox (40 FLog, 20 ticks, stack)', raw: robloxLog },
     { name: 'rg search (18 hits + minified line)', raw: searchLog },
     { name: 'playwright snapshot (45 wrappers)', raw: snapLog },
+    {
+      name: 'pip install (80 downloads and a conflict)',
+      raw: [
+        ...Array.from({ length: 80 }, (_, i) => `Using cached example_${i}-1.0.whl`),
+        'ERROR: ResolutionImpossible due to conflicting dependencies',
+      ].join('\n'),
+    },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
   ];
 }
