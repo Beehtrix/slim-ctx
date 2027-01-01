@@ -72,6 +72,12 @@ Tools exposed by the MCP server: `run_slim` (accepts an optional positive-intege
 }
 ```
 
+To disable shell commands over MCP, add `"env": { "SLIM_CTX_DISABLE_RUN": "1" }` alongside
+`"args"` in the server configuration and restart the server. This hides `run_slim` from
+`tools/list` and rejects direct calls, including calls from clients with a cached tool list.
+The other four tools remain available, including file reads through `compress_file`.
+Leave the variable unset to keep command execution enabled.
+
 Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 </details>
 

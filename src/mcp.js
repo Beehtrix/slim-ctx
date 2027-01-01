@@ -54,6 +54,7 @@ const TOKEN_BUDGET = {
   description: 'Soft token cap for the compressed body. Diagnostics and summaries may exceed it.',
 };
 
+const runDisabled = process.env.SLIM_CTX_DISABLE_RUN === '1';
 const TOOLS = [
   {
     name: 'run_slim',
@@ -194,11 +195,18 @@ export async function handleRpcMessage(msg) {
   }
 
   if (method === 'tools/list') {
-    return { jsonrpc: '2.0', id, result: { tools: TOOLS } };
+    const tools = runDisabled ? TOOLS.filter((tool) => tool.name !== 'run_slim') : TOOLS;
+    return { jsonrpc: '2.0', id, result: { tools } };
   }
 
   if (method === 'tools/call') {
     const name = params?.name;
+    if (runDisabled && name === 'run_slim') {
+      return {
+        jsonrpc: '2.0', id,
+        result: { isError: true, content: [{ type: 'text', text: 'run_slim is disabled by SLIM_CTX_DISABLE_RUN=1.' }] },
+      };
+    }
     const args = params?.arguments || {};
     const options = { format: args.format, maxLines: args.maxLines, maxTokens: args.maxTokens };
     if (['run_slim', 'compress_text', 'compress_file'].includes(name) &&
