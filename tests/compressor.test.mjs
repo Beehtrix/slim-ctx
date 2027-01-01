@@ -752,3 +752,45 @@ test('GitHub Actions benchmark fixture reduces timestamp overhead while keeping 
   assert.match(result.output, /    at run \(src\/check\.js:42:7\)/);
   assert.match(result.output, /Job completed: failure/);
 });
+
+test('CLI --file reads only the requested tail of a log file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-file-'));
+  try {
+    const file = join(dir, 'app.log');
+    const lines = Array.from({ length: 300 }, (_, i) => `line ${i} ok`);
+    lines.push('ERROR: boom at app.js:9');
+    writeFileSync(file, lines.join('\n') + '\n');
+    const env = { ...process.env, SLIM_CTX_STATS_PATH: join(dir, 'stats.json') };
+    const json = JSON.parse(execFileSync(process.execPath, [BIN, '--json', '--file', file, '--tail-lines', '5'], { encoding: 'utf8', env }));
+    assert.match(json.output, /ERROR: boom at app\.js:9/);
+    assert.doesNotMatch(json.output, /line 10 ok/);
+    assert.ok(json.stats.rawLines <= 7);
+    const all = JSON.parse(execFileSync(process.execPath, [BIN, '--json', '--file', file], { encoding: 'utf8', env }));
+    assert.ok(all.stats.rawLines > 100);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI --file and --tail-lines reject invalid input with a non-zero exit', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-file-bad-'));
+  try {
+    const file = join(dir, 'app.log');
+    writeFileSync(file, 'hello\n');
+    const env = { ...process.env, SLIM_CTX_STATS_PATH: join(dir, 'stats.json') };
+    const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env });
+    let r = run('--file', join(dir, 'missing.log'));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /--file: not a readable file/);
+    for (const bad of ['0', '-3', '2.5', 'abc']) {
+      r = run('--file', file, '--tail-lines', bad);
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, /--tail-lines requires a positive integer/);
+    }
+    r = run('--tail-lines', '5');
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /--tail-lines requires --file/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

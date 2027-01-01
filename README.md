@@ -82,6 +82,8 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 -f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | json-lines | generic
 --max-lines <n>      Soft line cap for generic fallback (default: 120)
 --max-tokens <n>     Soft token cap for output, preserving diagnostics and summaries
+--file <path>        Compress a log file instead of a command or stdin (reads only the tail)
+--tail-lines <n>     With --file: number of trailing lines to read (default: 4000)
 --context <n>        Unchanged lines kept around git diff hunks (default: 2)
 --no-stats           Omit the token-savings header line
 --json               Output structured JSON { format, output, stats, exitCode }
