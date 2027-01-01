@@ -476,6 +476,31 @@ function compressElixir(lines) {
   return out;
 }
 
+// dbt run / dbt test: fold the START, OK and PASS rows. ERROR, FAIL and WARN rows, compiled SQL paths, database
+// errors and the final `Done. PASS=.. WARN=.. ERROR=..` line stay.
+const DBT_PASS_RE = /^(?:\d{2}:\d{2}:\d{2}\s+)?\d+ of \d+ (?:START|OK|PASS)\b/;
+
+function compressDbt(lines) {
+  const out = [];
+  let omitted = 0;
+  const flush = () => {
+    if (omitted > 0) {
+      out.push(`... (${omitted} START and passing model/test rows omitted)`);
+      omitted = 0;
+    }
+  };
+  for (const line of lines) {
+    if (DBT_PASS_RE.test(line)) {
+      omitted += 1;
+      continue;
+    }
+    flush();
+    out.push(line);
+  }
+  flush();
+  return out;
+}
+
 function compressGitDiff(lines, contextLines = 2) {
   const out = [];
   let hunkLines = [];
@@ -1349,6 +1374,9 @@ export function compressOutput(rawText, options = {}) {
       break;
     case 'elixir':
       resultLines = compressElixir(rawLines);
+      break;
+    case 'dbt':
+      resultLines = compressDbt(rawLines);
       break;
     case 'git-diff':
       resultLines = compressGitDiff(rawLines, contextLines);

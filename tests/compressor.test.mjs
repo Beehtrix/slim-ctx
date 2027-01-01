@@ -1342,3 +1342,50 @@ test('CLI --keep-pattern is repeatable and rejects an invalid regex before runni
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('folds dbt START and passing rows but keeps ERROR, FAIL and WARN rows and the Done line', () => {
+  const raw = [
+    '12:00:01  Running with dbt=1.7.4',
+    '12:00:02  Found 5 models, 2 tests, 0 snapshots',
+    '12:00:03  1 of 5 START sql table model analytics.stg_users ........ [RUN]',
+    '12:00:04  1 of 5 OK created sql table model analytics.stg_users ..... [SELECT 100 in 1.2s]',
+    '12:00:04  2 of 5 START sql view model analytics.stg_orders ........... [RUN]',
+    '12:00:05  2 of 5 OK created sql view model analytics.stg_orders ...... [CREATE VIEW in 0.3s]',
+    '12:00:05  3 of 5 ERROR creating sql table model analytics.broken ..... [ERROR in 0.5s]',
+    '12:00:06  4 of 7 PASS not_null_users_id .............................. [PASS in 0.3s]',
+    '12:00:06  5 of 7 WARN 3 unique_orders_id ............................. [WARN 3 in 0.2s]',
+    '12:00:06  6 of 7 FAIL 2 accepted_values_status ....................... [FAIL 2 in 0.4s]',
+    '12:00:07  Completed with 1 error and 1 warning:',
+    '12:00:07  Database Error in model broken (models/broken.sql)',
+    '12:00:07    column "a" does not exist',
+    '12:00:07    compiled code at target/run/proj/models/broken.sql',
+    '12:00:07  Done. PASS=4 WARN=1 ERROR=2 SKIP=0 TOTAL=7',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'dbt');
+  assert.match(output, /\.\.\. \(4 START and passing model\/test rows omitted\)/);
+  assert.match(output, /\.\.\. \(1 START and passing model\/test rows omitted\)/);
+  assert.doesNotMatch(output, /stg_users|stg_orders|not_null_users_id/);
+  for (const kept of [
+    'Running with dbt=1.7.4',
+    'Found 5 models',
+    '3 of 5 ERROR creating sql table model analytics.broken',
+    '5 of 7 WARN 3 unique_orders_id',
+    '6 of 7 FAIL 2 accepted_values_status',
+    'Database Error in model broken (models/broken.sql)',
+    'column "a" does not exist',
+    'target/run/proj/models/broken.sql',
+    'Done. PASS=4 WARN=1 ERROR=2 SKIP=0 TOTAL=7',
+  ]) {
+    assert.ok(output.includes(kept), `missing: ${kept}`);
+  }
+});
+
+test('an all-passing dbt run keeps its Done line and a lone "1 of 2 OK" line is not detected', () => {
+  const run = compressOutput(
+    ['1 of 2 START sql view model a.x [RUN]', '1 of 2 OK created sql view model a.x [CREATE VIEW in 0.1s]', '2 of 2 OK created sql view model a.y [CREATE VIEW in 0.1s]', 'Done. PASS=2 WARN=0 ERROR=0 SKIP=0 TOTAL=2'].join('\n'),
+  );
+  assert.equal(run.format, 'dbt');
+  assert.match(run.output, /Done\. PASS=2 WARN=0 ERROR=0 SKIP=0 TOTAL=2/);
+  assert.notEqual(compressOutput('1 of 2 OK\nmisc').format, 'dbt');
+});

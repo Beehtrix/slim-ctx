@@ -225,6 +225,22 @@ export function buildFixtures() {
     'Job completed: failure',
   ].map((line, i) => `2026-12-29T06:24:13.${String(i).padStart(9, '0')}Z ${line}`).join('\n');
 
+  // dbt run with many passing models and one failure.
+  const dbtLog = [
+    '12:00:01  Running with dbt=1.7.4',
+    '12:00:02  Found 60 models, 0 tests, 0 snapshots',
+    ...Array.from({ length: 59 }, (_, i) => [
+      `12:00:03  ${i + 1} of 60 START sql table model analytics.model_${i} ........ [RUN]`,
+      `12:00:04  ${i + 1} of 60 OK created sql table model analytics.model_${i} ... [SELECT 100 in 1.2s]`,
+    ]).flat(),
+    '12:00:09  60 of 60 ERROR creating sql table model analytics.broken ...... [ERROR in 0.5s]',
+    '12:00:09  Completed with 1 error and 0 warnings:',
+    '12:00:09  Database Error in model broken (models/broken.sql)',
+    '12:00:09    column "a" does not exist',
+    '12:00:09    compiled code at target/run/proj/models/broken.sql',
+    '12:00:09  Done. PASS=59 WARN=0 ERROR=1 SKIP=0 TOTAL=60',
+  ].join('\n');
+
   // 14. Bazel build/test run with progress chatter and one failing test target.
   const bazelLog = [
     'Loading: 0 packages loaded',
@@ -365,6 +381,7 @@ export function buildFixtures() {
     { name: 'zig test (50 pass, 1 error)', raw: zigRun },
     { name: 'cypress run (40 pass, 1 fail)', raw: cypressRun },
     { name: 'mix test (1800 pass, 1 fail)', raw: elixirRun },
+    { name: 'dbt run (59 ok, 1 error)', raw: dbtLog },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
     { name: 'GitHub Actions (runner metadata, failed step)', raw: actionsLog },
     { name: 'Bazel build/test (progress chatter, 1 failed target)', raw: bazelLog },

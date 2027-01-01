@@ -104,6 +104,15 @@ export function detectFormat(text) {
     return 'gh-actions';
   }
 
+  // dbt run / dbt test: the `Running with dbt=` banner, `n of m OK|PASS|...` rows, or the final Done line
+  if (
+    /^(?:\d{2}:\d{2}:\d{2}\s+)?Running with dbt=/m.test(sample) ||
+    /^(?:\d{2}:\d{2}:\d{2}\s+)?Done\. PASS=\d+ WARN=\d+ ERROR=\d+/m.test(sample) ||
+    (sample.match(/^(?:\d{2}:\d{2}:\d{2}\s+)?\d+ of \d+ (?:START|OK|PASS|WARN|FAIL|ERROR|SKIP)\b/gm) || []).length >= 3
+  ) {
+    return 'dbt';
+  }
+
   // Bazel build/test logs: action progress, INFO banners or test results. Checked
   // before the search heuristic: Bazel compiler diagnostics look like `path:line:col`.
   const bazelProgress = /^\[\d[\d,]* \/ [\d,]+\] /m.test(sample) ||
