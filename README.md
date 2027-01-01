@@ -37,7 +37,7 @@ You can also pipe straight into it: `docker logs api --tail 500 | slim-ctx`.
 
 ## Supported outputs
 
-`pytest` · `cargo test` · `vitest` · `jest` · `node --test` · `go test` · `tsc` · `eslint` · `ruff` · `unity` / `dotnet` · `roblox` · `git log` · `git diff` · `git status` · `rg`/`grep` · Playwright snapshots · build logs · Docker build logs · GitHub Actions logs (`gh-actions`) · NDJSON logs · timestamped logs
+`pytest` · `cargo test` · `vitest` · `jest` · `node --test` · `go test` · `tsc` · `eslint` · `ruff` · `unity` / `dotnet` · `roblox` · `git log` · `git diff` · `git status` · `rg`/`grep` · Playwright snapshots · build logs · Docker build logs · GitHub Actions logs (`gh-actions`) · Bazel build/test logs (`bazel`) · NDJSON logs · timestamped logs
 
 GitHub Actions compression strips transport timestamps and folds only recognized clean runner metadata; custom, incomplete, nested and diagnostic groups remain readable.
 
@@ -79,7 +79,7 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 <summary>All CLI flags</summary>
 
 ```text
--f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | json-lines | generic
+-f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | bazel | json-lines | generic
 --max-lines <n>      Soft line cap for generic fallback (default: 120)
 --max-tokens <n>     Soft token cap for output, preserving diagnostics and summaries
 --context <n>        Unchanged lines kept around git diff hunks (default: 2)

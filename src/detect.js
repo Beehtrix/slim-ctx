@@ -60,6 +60,18 @@ export function detectFormat(text) {
     return 'gh-actions';
   }
 
+  // Bazel build/test logs: action progress, INFO banners or test results. Checked
+  // before the search heuristic: Bazel compiler diagnostics look like `path:line:col`.
+  const bazelProgress = /^\[\d[\d,]* \/ [\d,]+\] /m.test(sample) ||
+    /^(?:Loading|Analyzing): .+$/m.test(sample);
+  const bazelBanner = /^(?:INFO|WARNING|ERROR): (?:Analyzed (?:target|targets|\d+)|Found \d+ targets?|Build completed|Build did NOT complete|Elapsed time:|There were \d+|From |Running command line|Build options)/m.test(sample);
+  const bazelTest = /^\/\/\S+:\S+\s+(?:\(cached\)\s+)?(?:PASSED|FAILED|TIMEOUT|NO STATUS)/m.test(sample) ||
+    /^(?:FAIL|ERROR): \/\/\S+:\S+/m.test(sample) ||
+    /^Executed \d+ out of \d+ tests?/m.test(sample);
+  if ([bazelProgress, bazelBanner, bazelTest].filter(Boolean).length >= 2) {
+    return 'bazel';
+  }
+
   // Broad grep / rg / findstr output with repeated `path:line:text` lines (skip ISO timestamps!)
   const searchLines = sample
     .split('\n')

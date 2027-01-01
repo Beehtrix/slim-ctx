@@ -742,6 +742,96 @@ test('GitHub Actions is available through both CLI and MCP format override', asy
 });
 
 
+test('detects and compresses passing Bazel build progress without losing summaries', () => {
+  const raw = [
+    'Loading: 0 packages loaded',
+    'Loading: 24 packages loaded',
+    'Analyzing: target //app:server (25 packages loaded, 140 targets configured)',
+    '[1,200 / 2,400] [Prepa] Compiling app/service.cc',
+    '[2,400 / 2,400] Linking app/server',
+    'INFO: Analyzed target //app:server (32 packages loaded, 210 targets configured).',
+    'INFO: Found 1 target...',
+    'WARNING: /home/dev/app/BUILD:14:11: in cc_library rule //app:core: unused dependency //lib:legacy',
+    'Target //app:server up-to-date:',
+    '  bazel-bin/app/server',
+    'INFO: Elapsed time: 4.512s, Critical Path: 3.81s',
+    'INFO: 40 processes: 12 internal, 28 linux-sandbox.',
+    'INFO: Build completed successfully, 321 total actions',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'bazel');
+  assert.match(output, /Bazel progress lines omitted/);
+  assert.doesNotMatch(output, /\[1,200 \/ 2,400\]/);
+  assert.doesNotMatch(output, /Loading: 24 packages loaded/);
+  assert.match(output, /WARNING: \/home\/dev\/app\/BUILD:14:11/);
+  assert.match(output, /bazel-bin\/app\/server/);
+  assert.match(output, /INFO: Elapsed time: 4\.512s/);
+  assert.match(output, /INFO: 40 processes: 12 internal, 28 linux-sandbox\./);
+  assert.match(output, /INFO: Build completed successfully, 321 total actions/);
+});
+
+test('Bazel failures keep errors, warnings, failing targets and test log paths', () => {
+  const raw = [
+    'Loading: 0 packages loaded',
+    'Analyzing: target //app:core (12 packages loaded)',
+    ...Array.from({ length: 12 }, (_, i) => `[${i + 1},100 / 2,400] Compiling app/unit_${i}.cc`),
+    'INFO: Analyzed target //app:core (14 packages loaded, 90 targets configured).',
+    'INFO: Found 1 target and 1 test target...',
+    ...Array.from({ length: 8 }, (_, i) => `app/unit_${i}.cc:42:9: error: expected ';' before 'return'`),
+    'ERROR: /home/dev/app/BUILD:12:11: in cc_library rule //app:core: Compilation of target failed',
+    'WARNING: /home/dev/app/BUILD:14:11: in cc_library rule //app:core: unused dependency //lib:legacy',
+    'INFO: From Testing //app:core_tests:',
+    '==================== Test output for //app:core_tests:',
+    '//app:util_tests (cached) PASSED in 0.4s',
+    'FAIL: //app:core_tests (see /home/dev/.cache/bazel/_bazel_dev/out/execroot/app/bazel-out/k8-fastbuild/testlogs/app/core_tests/test.log)',
+    '//app:core_tests FAILED in 2.3s',
+    'Executed 2 out of 3 tests: 2 tests pass and 1 fails locally.',
+    'INFO: Elapsed time: 18.452s, Critical Path: 12.31s',
+    'FAILED: Build did NOT complete successfully (45 packages loaded, 210 targets configured)',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'bazel');
+  assert.match(output, /app\/unit_7\.cc:42:9: error: expected ';' before 'return'/);
+  assert.match(output, /ERROR: \/home\/dev\/app\/BUILD:12:11/);
+  assert.match(output, /WARNING: \/home\/dev\/app\/BUILD:14:11/);
+  assert.match(output, /FAIL: \/\/app:core_tests \(see .*core_tests\/test\.log\)/);
+  assert.match(output, /\/\/app:core_tests FAILED in 2\.3s/);
+  assert.match(output, /Executed 2 out of 3 tests: 2 tests pass and 1 fails locally\./);
+  assert.match(output, /FAILED: Build did NOT complete successfully/);
+  assert.doesNotMatch(output, /\/\/app:util_tests/);
+  assert.doesNotMatch(output, /\[1,100 \/ 2,400\]/);
+});
+
+test('Bazel logs with ordinary application output stay generic', () => {
+  const generic = 'INFO: start\nLoading: 5 items\n[1 / 2] step done\nINFO: finished';
+  assert.notEqual(compressOutput(generic).format, 'bazel');
+});
+
+test('Bazel is available through CLI and MCP format override', async () => {
+  const raw = 'Loading: 0 packages loaded\nINFO: Analyzed target //a:b (1 package loaded)\nINFO: Build completed successfully, 1 total action';
+  const env = { ...process.env, SLIM_CTX_NO_SAVE: '1', SLIM_CTX_DATA_DIR: mkdtempSync(join(tmpdir(), 'slim-bazel-')) };
+  try {
+    const result = JSON.parse(execFileSync(process.execPath, [BIN, '--format', 'bazel', '--json'], {input: raw, env, encoding: 'utf8'}));
+    assert.equal(result.format, 'bazel');
+    assert.match(result.output, /INFO: Build completed successfully/);
+    const list = await handleRpcMessage({jsonrpc: '2.0', id: 95, method: 'tools/list'});
+    const tool = list.result.tools.find((t) => t.name === 'compress_text');
+    assert.ok(tool.inputSchema.properties.format.enum.includes('bazel'));
+  } finally {
+    rmSync(env.SLIM_CTX_DATA_DIR, {recursive: true, force: true});
+  }
+});
+
+test('Bazel benchmark fixture folds progress chatter while keeping the failed target', () => {
+  const fixture = buildFixtures().find((item) => item.name.startsWith('Bazel'));
+  const result = compressOutput(fixture.raw);
+  assert.equal(result.format, 'bazel');
+  assert.ok(result.stats.savedPct > 30, `expected >30% saved, got ${result.stats.savedPct}%`);
+  assert.match(result.output, /FAIL: \/\/app:core_tests \(see .*core_tests\/test\.log\)/);
+  assert.match(result.output, /Executed 2 out of 3 tests: 2 tests pass and 1 fails locally\./);
+  assert.match(result.output, /app\/service_7\.cc:42:9: warning/);
+});
+
 test('GitHub Actions benchmark fixture reduces timestamp overhead while keeping the failed step', () => {
   const fixture = buildFixtures().find((item) => item.name.startsWith('GitHub Actions'));
   const result = compressOutput(fixture.raw);

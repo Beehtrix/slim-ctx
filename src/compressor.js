@@ -108,6 +108,43 @@ function compressDockerBuild(lines) {
   return out;
 }
 
+function compressBazel(lines) {
+  // Bazel repeats action progress, loading/analyzing chatter and passing test
+  // rows. Fold only those known boring lines; keep every diagnostic, test
+  // output block, failing target, log path and summary line verbatim.
+  const progress =
+    /^\[\d[\d,]* \/ [\d,]+\] /;
+  const chatter =
+    /^(?:(?:Loading|Analyzing): .+|INFO: (?:Analyzed (?:target|targets|\d+)|Found \d+ targets?)\b.*)$/;
+  const passedTarget =
+    /^\/\/\S+:\S+\s+(?:\(cached\)\s+)?PASSED\b/;
+  const diagnostic = (line) =>
+    ERROR_LINE_RE.test(line) || /\bwarn(?:ing)?\b/i.test(line) ||
+    /:\d+(?::\d+)?\s*:/.test(line) || /^##\[/.test(line);
+
+  let omitted = 0;
+  const out = [];
+  const flush = () => {
+    if (omitted > 0) {
+      out.push(`... (${omitted} Bazel progress lines omitted)`);
+      omitted = 0;
+    }
+  };
+
+  for (const line of lines) {
+    const boring = (progress.test(line) || chatter.test(line) || passedTarget.test(line)) &&
+      !diagnostic(line);
+    if (boring) {
+      omitted += 1;
+      continue;
+    }
+    flush();
+    out.push(line);
+  }
+  flush();
+  return out;
+}
+
 function compressPytest(lines) {
   const out = [];
   let passedOmitted = 0;
@@ -1160,6 +1197,9 @@ export function compressOutput(rawText, options = {}) {
       break;
     case 'docker-build':
       resultLines = compressDockerBuild(rawLines);
+      break;
+    case 'bazel':
+      resultLines = compressBazel(rawLines);
       break;
     case 'gh-actions':
       resultLines = compressGhActions(rawLines);
