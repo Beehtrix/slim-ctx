@@ -17,6 +17,7 @@ test('initialize reports v1.3.0 and tools/list exposes expand_output', async () 
     assert.equal(limit.type, 'integer');
     assert.equal(limit.minimum, 1);
   }
+  assert.equal(list.result.tools.find((t) => t.name === 'run_slim').inputSchema.properties.timeoutMs.minimum, 1);
 });
 
 test('invalid maxTokens is rejected before running a command or reading a file', async () => {
@@ -28,6 +29,28 @@ test('invalid maxTokens is rejected before running a command or reading a file',
     assert.equal(response.result.isError, true);
     assert.match(response.result.content[0].text, /maxTokens.*positive integer/);
   }
+});
+
+test('run_slim validates and forwards timeoutMs', async () => {
+  for (const timeoutMs of [0, -1, 1.5, '10']) {
+    const response = await handleRpcMessage({
+      jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'run_slim', arguments: { command: 'echo ok', timeoutMs } },
+    });
+    assert.equal(response.result.isError, true);
+    assert.match(response.result.content[0].text, /timeoutMs.*positive integer/);
+  }
+
+  const response = await handleRpcMessage({
+    jsonrpc: '2.0', id: 2, method: 'tools/call',
+    params: {
+      name: 'run_slim',
+      arguments: { command: 'node -e "setTimeout(() => {}, 1000)"', timeoutMs: 20 },
+    },
+  });
+  assert.equal(response.result.isError, true);
+  assert.match(response.result.content[0].text, /exit 124/);
+  assert.match(response.result.content[0].text, /timed out after 20ms/);
 });
 
 test('maxTokens applies to text and file bodies while keeping the MCP header', async () => {

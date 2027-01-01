@@ -59,7 +59,7 @@ Available `--target` values: `claude-code`, `claude-hook`, `claude-desktop`, `cu
 <details>
 <summary>MCP tools &amp; manual config (if you skip <code>init</code>)</summary>
 
-Tools exposed by the MCP server: `run_slim`, `compress_text`, `compress_file` (reads only the trailing chunk of large log files like Unity `Editor.log` or `%LOCALAPPDATA%\Roblox\logs\*.log` without loading the whole file into memory), `expand_output` (searches or slices omitted lines from the last 5 buffered runs), and `get_savings`.
+Tools exposed by the MCP server: `run_slim` (accepts an optional positive-integer `timeoutMs` override in milliseconds), `compress_text`, `compress_file` (reads only the trailing chunk of large log files like Unity `Editor.log` or `%LOCALAPPDATA%\Roblox\logs\*.log` without loading the whole file into memory), `expand_output` (searches or slices omitted lines from the last 5 buffered runs), and `get_savings`.
 
 ```json
 {

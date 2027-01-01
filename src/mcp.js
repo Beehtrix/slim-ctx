@@ -84,6 +84,7 @@ const TOOLS = [
         },
         maxLines: { type: 'number', description: 'Soft cap for generic fallback compression (default 120).' },
         maxTokens: TOKEN_BUDGET,
+        timeoutMs: { type: 'integer', minimum: 1, description: 'Optional command timeout in milliseconds (default 120000).' },
       },
       required: ['command'],
     },
@@ -185,6 +186,13 @@ export async function handleRpcMessage(msg) {
       };
     }
 
+    if (name === 'run_slim' && args.timeoutMs !== undefined && !isValidTokenBudget(args.timeoutMs)) {
+      return {
+        jsonrpc: '2.0', id,
+        result: { isError: true, content: [{ type: 'text', text: 'timeoutMs must be a positive integer.' }] },
+      };
+    }
+
     if (name === 'run_slim') {
       if (!args.command || typeof args.command !== 'string') {
         return {
@@ -193,7 +201,7 @@ export async function handleRpcMessage(msg) {
           result: { isError: true, content: [{ type: 'text', text: 'Missing required "command" string.' }] },
         };
       }
-      const run = await runCommand([args.command], { cwd: args.cwd });
+      const run = await runCommand([args.command], { cwd: args.cwd, timeoutMs: args.timeoutMs });
       const res = compressOutput(run.output, options);
       const rawId = saveRawOutput(run.output, { command: args.command });
       recordRun(res);
