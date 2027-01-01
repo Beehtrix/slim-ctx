@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1100" viewBox="0 0 1000 1100" role="img" aria-label="Before and after comparison showing slim-ctx cutting noisy pytest output from 2,254 tokens to 201 tokens while keeping the failure">
-  <rect width="1000" height="1100" rx="12" fill="#111113"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1196" viewBox="0 0 1000 1196" role="img" aria-label="Before and after comparison showing slim-ctx cutting noisy pytest output from 2,254 tokens to 201 tokens while keeping the failure">
+  <rect width="1000" height="1196" rx="12" fill="#111113"/>
 
   <!-- Top title row -->
   <text x="38" y="48" font-family="ui-sans-serif, system-ui, sans-serif" font-size="22" font-weight="600" fill="#fafafa">Cut boring test &amp; log noise before your AI reads it</text>
@@ -131,19 +131,34 @@
     <rect x="332" y="953" width="105" height="12" rx="3" fill="#22c55e"/>
     <text x="692" y="964" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">240 → 74 tok</text>
     <text x="962" y="964" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-69.2%</text>
-    <text x="38" y="996" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#e4e4e7">NDJSON logs (180 info, 1 warn, 1 err)</text>
+    <text x="38" y="996" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#e4e4e7">zig test (50 pass, 1 error)</text>
     <rect x="332" y="985" width="340" height="12" rx="3" fill="#27272a"/>
-    <rect x="332" y="985" width="5" height="12" rx="3" fill="#22c55e"/>
-    <text x="692" y="996" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">2,736 → 35 tok</text>
-    <text x="962" y="996" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-98.7%</text>
-    <text x="38" y="1028" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#e4e4e7">GitHub Actions (runner metadata, failed step)</text>
+    <rect x="332" y="985" width="47" height="12" rx="3" fill="#22c55e"/>
+    <text x="692" y="996" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">444 → 61 tok</text>
+    <text x="962" y="996" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-86.3%</text>
+    <text x="38" y="1028" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#e4e4e7">cypress run (40 pass, 1 fail)</text>
     <rect x="332" y="1017" width="340" height="12" rx="3" fill="#27272a"/>
-    <rect x="332" y="1017" width="132" height="12" rx="3" fill="#22c55e"/>
-    <text x="692" y="1028" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">606 → 235 tok</text>
-    <text x="962" y="1028" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-61.2%</text>
-    <text x="38" y="1060" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#e4e4e7">Bazel build/test (progress chatter, 1 failed target)</text>
+    <rect x="332" y="1017" width="141" height="12" rx="3" fill="#22c55e"/>
+    <text x="692" y="1028" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">391 → 162 tok</text>
+    <text x="962" y="1028" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-58.6%</text>
+    <text x="38" y="1060" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#e4e4e7">mix test (1800 pass, 1 fail)</text>
     <rect x="332" y="1049" width="340" height="12" rx="3" fill="#27272a"/>
-    <rect x="332" y="1049" width="83" height="12" rx="3" fill="#22c55e"/>
-    <text x="692" y="1060" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">790 → 192 tok</text>
-    <text x="962" y="1060" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-75.7%</text>
+    <rect x="332" y="1049" width="50" height="12" rx="3" fill="#22c55e"/>
+    <text x="692" y="1060" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">534 → 78 tok</text>
+    <text x="962" y="1060" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-85.4%</text>
+    <text x="38" y="1092" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#e4e4e7">NDJSON logs (180 info, 1 warn, 1 err)</text>
+    <rect x="332" y="1081" width="340" height="12" rx="3" fill="#27272a"/>
+    <rect x="332" y="1081" width="5" height="12" rx="3" fill="#22c55e"/>
+    <text x="692" y="1092" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">2,736 → 35 tok</text>
+    <text x="962" y="1092" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-98.7%</text>
+    <text x="38" y="1124" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#e4e4e7">GitHub Actions (runner metadata, failed step)</text>
+    <rect x="332" y="1113" width="340" height="12" rx="3" fill="#27272a"/>
+    <rect x="332" y="1113" width="132" height="12" rx="3" fill="#22c55e"/>
+    <text x="692" y="1124" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">606 → 235 tok</text>
+    <text x="962" y="1124" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-61.2%</text>
+    <text x="38" y="1156" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" fill="#e4e4e7">Bazel build/test (progress chatter, 1 failed target)</text>
+    <rect x="332" y="1145" width="340" height="12" rx="3" fill="#27272a"/>
+    <rect x="332" y="1145" width="83" height="12" rx="3" fill="#22c55e"/>
+    <text x="692" y="1156" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" fill="#a1a1aa">790 → 192 tok</text>
+    <text x="962" y="1156" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="600" fill="#4ade80" text-anchor="end">-75.7%</text>
 </svg>
