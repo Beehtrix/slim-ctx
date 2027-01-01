@@ -186,3 +186,37 @@ test('every MCP tool and schema property includes descriptions and annotations',
     }
   }
 });
+
+test('expand_output listRuns lists buffered runs without returning raw text', async () => {
+  const text = ['first secret-looking line', 'second line', 'ERROR: third line'].join('\n');
+  const compressed = await handleRpcMessage({
+    jsonrpc: '2.0',
+    id: 30,
+    method: 'tools/call',
+    params: { name: 'compress_text', arguments: { text, format: 'generic' } },
+  });
+  const rawId = /raw: (run-\d+)/.exec(compressed.result.content[0].text)?.[1];
+  assert.ok(rawId);
+
+  const listed = await handleRpcMessage({
+    jsonrpc: '2.0',
+    id: 31,
+    method: 'tools/call',
+    params: { name: 'expand_output', arguments: { listRuns: true } },
+  });
+  assert.equal(listed.result.isError, undefined);
+  const out = listed.result.content[0].text;
+  const line = out.split('\n').find((l) => l.startsWith(`${rawId} `));
+  assert.ok(line, `list should include ${rawId}: ${out}`);
+  assert.match(line, /3 lines · \d+ bytes · format generic/);
+  assert.doesNotMatch(out, /secret-looking|ERROR: third/);
+
+  // Without listRuns the default behavior is unchanged
+  const expanded = await handleRpcMessage({
+    jsonrpc: '2.0',
+    id: 32,
+    method: 'tools/call',
+    params: { name: 'expand_output', arguments: { id: rawId, query: 'third' } },
+  });
+  assert.match(expanded.result.content[0].text, /ERROR: third line/);
+});
