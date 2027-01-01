@@ -3,6 +3,7 @@ import { compileKeepPatterns, compressOutput, redactSecrets, formatStatsLine, is
 import { runCommand } from '../src/runner.js';
 import { readTailFile } from '../src/tail.js';
 import { existsSync, statSync } from 'node:fs';
+import { stripVTControlCharacters } from 'node:util';
 import { startMcpServer } from '../src/mcp.js';
 import { runInstall, runUninstall } from '../src/installer.js';
 import { filterStatsByFormat, formatStatsCsv, formatStatsReport, loadStats, recordRun, resetStats } from '../src/stats.js';
@@ -232,7 +233,8 @@ async function main() {
       console.error('No previous raw output saved yet. Run a command with `slim-ctx -- <cmd>` first, then `slim-ctx expand`.');
       process.exit(1);
     }
-    console.log(expandRaw(opts.redact ? redactSecrets(raw) : raw, { query: opts.query, startLine: range?.startLine, endLine: range?.endLine, context: opts.contextLines, regex: opts.regex }));
+    const expanded = expandRaw(opts.redact ? redactSecrets(raw) : raw, { query: opts.query, startLine: range?.startLine, endLine: range?.endLine, context: opts.contextLines, regex: opts.regex });
+    console.log(process.env.NO_COLOR ? stripVTControlCharacters(expanded) : expanded);
     process.exit(0);
   }
   if (opts.subcommand === 'doctor') {
