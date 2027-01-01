@@ -8,8 +8,9 @@ import readline from 'node:readline';
 import { compressOutput, formatStatsLine, isValidTokenBudget } from './compressor.js';
 import { runCommand } from './runner.js';
 import { formatStatsReport, loadStats, recordRun } from './stats.js';
+import { expandRaw } from './expand.js';
 
-const FORMATS = ['auto', 'pytest', 'cargo-test', 'js-test', 'go-test', 'lint', 'unity-dotnet', 'roblox', 'git-diff', 'git-log', 'git-status', 'search', 'snapshot', 'build', 'docker-build', 'gh-actions', 'json-lines', 'generic'];
+const FORMATS = ['auto', 'pytest', 'cargo-test', 'js-test', 'playwright-test', 'curl-verbose', 'go-test', 'lint', 'unity-dotnet', 'roblox', 'git-diff', 'git-log', 'git-status', 'search', 'snapshot', 'build', 'docker-build', 'gh-actions', 'bazel', 'json-lines', 'generic'];
 const MAX_RAW_ENTRIES = 5;
 const MAX_RAW_BYTES = 2 * 1024 * 1024;
 const MAX_EXPAND_LINES = 200;
@@ -84,6 +85,7 @@ const TOOLS = [
         },
         maxLines: { type: 'number', description: 'Soft cap for generic fallback compression (default 120).' },
         maxTokens: TOKEN_BUDGET,
+        timeoutMs: { type: 'integer', minimum: 1, description: 'Optional command timeout in milliseconds (default 120000).' },
       },
       required: ['command'],
     },
@@ -132,6 +134,8 @@ const TOOLS = [
         query: { type: 'string', description: 'Optional case-insensitive text search across raw lines (returns matches with 2 lines of context).' },
         startLine: { type: 'number', description: 'Optional 1-based start line for slicing raw output.' },
         endLine: { type: 'number', description: 'Optional 1-based end line (max 200 lines returned per call).' },
+        context: { type: 'number', minimum: 0, maximum: 20, description: 'Optional context lines around query matches (default 2).' },
+        regex: { type: 'boolean', description: 'Treat query as a case-insensitive regular expression.' },
       },
     },
   },
@@ -185,6 +189,13 @@ export async function handleRpcMessage(msg) {
       };
     }
 
+    if (name === 'run_slim' && args.timeoutMs !== undefined && !isValidTokenBudget(args.timeoutMs)) {
+      return {
+        jsonrpc: '2.0', id,
+        result: { isError: true, content: [{ type: 'text', text: 'timeoutMs must be a positive integer.' }] },
+      };
+    }
+
     if (name === 'run_slim') {
       if (!args.command || typeof args.command !== 'string') {
         return {
@@ -193,7 +204,7 @@ export async function handleRpcMessage(msg) {
           result: { isError: true, content: [{ type: 'text', text: 'Missing required "command" string.' }] },
         };
       }
-      const run = await runCommand([args.command], { cwd: args.cwd });
+      const run = await runCommand([args.command], { cwd: args.cwd, timeoutMs: args.timeoutMs });
       const res = compressOutput(run.output, options);
       const rawId = saveRawOutput(run.output, { command: args.command });
       recordRun(res);
@@ -262,46 +273,28 @@ export async function handleRpcMessage(msg) {
           id,
           result: {
             isError: true,
-            content: [{ type: 'text', text: ids.length ? `Unknown raw run id "${args.id}". Available: ${ids.join(', ')}` : 'No recent runs buffered yet.' }],
+            content: [{ type: 'text', text: ids.length ? `Unknown raw run id \"${args.id}\". Available: ${ids.join(', ')}` : 'No recent runs buffered yet.' }],
           },
         };
       }
-      const lines = entry.text.split(/\r?\n/);
-      if (args.query && typeof args.query === 'string') {
-        const needle = args.query.toLowerCase();
-        const keep = new Set();
-        for (let i = 0; i < lines.length; i += 1) {
-          if (lines[i].toLowerCase().includes(needle)) {
-            for (let j = Math.max(0, i - 2); j <= Math.min(lines.length - 1, i + 2); j += 1) keep.add(j);
-          }
-        }
-        const sorted = [...keep].sort((a, b) => a - b);
-        if (!sorted.length) {
-          return {
-            jsonrpc: '2.0',
-            id,
-            result: { content: [{ type: 'text', text: `[${targetId} · ${lines.length} raw lines] No matches for "${args.query}".` }] },
-          };
-        }
-        const capped = sorted.slice(0, MAX_EXPAND_LINES);
-        const body = capped.map((i) => `${i + 1}: ${lines[i]}`).join('\n');
-        const note = sorted.length > capped.length ? `\n... (${sorted.length - capped.length} more matching lines truncated)` : '';
+      try {
+        let text = expandRaw(entry.text, {
+          label: targetId,
+          query: args.query,
+          startLine: args.startLine,
+          endLine: args.endLine,
+          context: args.context,
+          regex: args.regex === true,
+        });
+        if (entry.truncated) text += ' (buffer capped to trailing 2 MB)';
+        return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text }] } };
+      } catch (error) {
         return {
           jsonrpc: '2.0',
           id,
-          result: { content: [{ type: 'text', text: `[${targetId} · ${sorted.length} line(s) matched "${args.query}"]\n${body}${note}` }] },
+          result: { isError: true, content: [{ type: 'text', text: error.message }] },
         };
       }
-      const start = Number.isFinite(args.startLine) && args.startLine > 0 ? Math.floor(args.startLine) : 1;
-      const requestedEnd = Number.isFinite(args.endLine) && args.endLine >= start ? Math.floor(args.endLine) : Math.min(lines.length, start + MAX_EXPAND_LINES - 1);
-      const end = Math.min(lines.length, requestedEnd, start + MAX_EXPAND_LINES - 1);
-      const body = lines.slice(start - 1, end).map((line, idx) => `${start + idx}: ${line}`).join('\n');
-      const truncatedNote = entry.truncated ? ' (buffer capped to trailing 2 MB)' : '';
-      return {
-        jsonrpc: '2.0',
-        id,
-        result: { content: [{ type: 'text', text: `[${targetId} · lines ${start}-${end} of ${lines.length}${truncatedNote}]\n${body}` }] },
-      };
     }
 
     if (name === 'get_savings') {

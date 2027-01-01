@@ -37,7 +37,7 @@ You can also pipe straight into it: `docker logs api --tail 500 | slim-ctx`.
 
 ## Supported outputs
 
-`pytest` · `cargo test` · `vitest` · `jest` · `node --test` · `go test` · `tsc` · `eslint` · `ruff` · `unity` / `dotnet` · `roblox` · `git log` · `git diff` · `git status` · `rg`/`grep` · Playwright snapshots · build logs · Docker build logs · GitHub Actions logs (`gh-actions`) · NDJSON logs · timestamped logs
+`pytest` · `cargo test` · `vitest` · `jest` · `node --test` · Playwright test runner · `curl -v` · `go test` · `tsc` · `eslint` · `ruff` · `unity` / `dotnet` · `roblox` · `git log` · `git diff` · `git status` · `rg`/`grep` · Playwright snapshots · build logs · Docker build logs · GitHub Actions logs (`gh-actions`) · Bazel build/test logs (`bazel`) · NDJSON logs · timestamped logs
 
 GitHub Actions compression strips transport timestamps and folds only recognized clean runner metadata; custom, incomplete, nested and diagnostic groups remain readable.
 
@@ -59,7 +59,7 @@ Available `--target` values: `claude-code`, `claude-hook`, `claude-desktop`, `cu
 <details>
 <summary>MCP tools &amp; manual config (if you skip <code>init</code>)</summary>
 
-Tools exposed by the MCP server: `run_slim`, `compress_text`, `compress_file` (reads only the trailing chunk of large log files like Unity `Editor.log` or `%LOCALAPPDATA%\Roblox\logs\*.log` without loading the whole file into memory), `expand_output` (searches or slices omitted lines from the last 5 buffered runs), and `get_savings`.
+Tools exposed by the MCP server: `run_slim` (accepts an optional positive-integer `timeoutMs` override in milliseconds), `compress_text`, `compress_file` (reads only the trailing chunk of large log files like Unity `Editor.log` or `%LOCALAPPDATA%\Roblox\logs\*.log` without loading the whole file into memory), `expand_output` (searches or slices omitted lines from the last 5 buffered runs), and `get_savings`.
 
 ```json
 {
@@ -79,7 +79,7 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 <summary>All CLI flags</summary>
 
 ```text
--f, --format <fmt>   auto | pytest | cargo-test | js-test | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | json-lines | generic
+-f, --format <fmt>   auto | pytest | cargo-test | js-test | playwright-test | curl-verbose | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | bazel | json-lines | generic
 --max-lines <n>      Soft line cap for generic fallback (default: 120)
 --max-tokens <n>     Soft token cap for output, preserving diagnostics and summaries
 --context <n>        Unchanged lines kept around git diff hunks (default: 2)
@@ -87,6 +87,8 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 --json               Output structured JSON { format, output, stats, exitCode }
 --raw                Pass output through uncompressed
 --since <days>       Show stats for the last N UTC days including today. Older lifetime totals have no daily history.
+--format <fmt>       With stats, show totals and daily buckets for one output format.
+--csv                With stats, export daily buckets as date,runs,rawTokens,compressedTokens,savedTokens.
 --reset              Clear saved local stats (with slim-ctx stats)
 --query <text>       With expand: search the last raw output (2 lines of context)
 --lines <a>-<b>      With expand: show raw lines a-b (max 200 per call)
