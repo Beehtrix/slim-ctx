@@ -60,6 +60,15 @@ test('expandRaw searches with context and slices at most 200 lines', () => {
   assert.doesNotMatch(capped, /201: line 201/);
 });
 
+test('expandRaw supports custom context, regex, and invalid regex errors', () => {
+  const text = ['alpha', 'noise', 'Error: 42', 'context one', 'context two'].join('\n');
+  const found = expandRaw(text, { query: '^error:', regex: true, context: 1 });
+  assert.match(found, /2: noise/);
+  assert.match(found, /3: Error: 42/);
+  assert.doesNotMatch(found, /1: alpha/);
+  assert.throws(() => expandRaw(text, { query: '[', regex: true }), /Invalid regex/);
+});
+
 test('CLI: run saves raw output, expand --query/--lines reads it back', () => {
   withTempDataDir((dir) => {
     const env = {

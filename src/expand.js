@@ -64,17 +64,28 @@ export function parseLineRange(value) {
 }
 
 /**
- * Search (case-insensitive, 2 lines of context) or slice raw output,
+ * Search (case-insensitive, configurable context) or slice raw output,
  * returning at most MAX_EXPAND_LINES lines. Same shape as MCP expand_output.
  */
-export function expandRaw(text, { query, startLine, endLine, label = 'last run' } = {}) {
+export function expandRaw(text, { query, startLine, endLine, label = 'last run', context = 2, regex = false } = {}) {
   const lines = String(text ?? '').split(/\r?\n/);
   if (query) {
+    const contextLines = Number.isFinite(context)
+      ? Math.min(20, Math.max(0, Math.floor(context)))
+      : 2;
+    let matcher;
+    if (regex) {
+      try {
+        matcher = new RegExp(String(query), 'i');
+      } catch (error) {
+        throw new Error(`Invalid regex \"${query}\": ${error.message}`);
+      }
+    }
     const needle = String(query).toLowerCase();
     const keep = new Set();
     for (let i = 0; i < lines.length; i += 1) {
-      if (lines[i].toLowerCase().includes(needle)) {
-        for (let j = Math.max(0, i - 2); j <= Math.min(lines.length - 1, i + 2); j += 1) keep.add(j);
+      if ((matcher ? matcher.test(lines[i]) : lines[i].toLowerCase().includes(needle))) {
+        for (let j = Math.max(0, i - contextLines); j <= Math.min(lines.length - 1, i + contextLines); j += 1) keep.add(j);
       }
     }
     const sorted = [...keep].sort((a, b) => a - b);
