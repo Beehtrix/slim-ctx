@@ -263,6 +263,61 @@ export function buildFixtures() {
   ].join('\n');
 
   // curl -v against a rate-limited API.
+  // zig test with one compiler error.
+  const zigRun = [
+    ...Array.from({ length: 50 }, (_, i) => `Test [${i + 1}/51] test.case ${i}... OK`),
+    "src/main.zig:10:5: error: expected type 'u32', found 'i32'",
+    '    const x: u32 = y;',
+    '                   ^',
+    'src/main.zig:3:1: note: function declared here',
+    'Build Summary: 1/3 steps succeeded; 1 failed',
+  ].join('\n');
+
+  // cypress run with one failing spec.
+  const cypressRun = [
+    '  (Run Starting)',
+    '  ┌──────────────────────────────┐',
+    '  │ Cypress:        13.6.0       │',
+    '  │ Browser:        Electron 118 │',
+    '  │ Node Version:   v20.10.0     │',
+    '  └──────────────────────────────┘',
+    '  Running:  login.cy.js                                   (1 of 1)',
+    '  Login',
+    ...Array.from({ length: 40 }, (_, i) => `    ✓ case ${i} (${i + 10}ms)`),
+    '    1) fails on bad password',
+    '  40 passing (9s)',
+    '  1 failing',
+    '  1) Login',
+    '       fails on bad password:',
+    "     AssertionError: expected 'Welcome' to equal 'Sign in'",
+    '      at Context.eval (webpack:///./cypress/e2e/login.cy.js:12:0)',
+    '  (Screenshots)',
+    '  -  /app/cypress/screenshots/login.cy.js/fails on bad password (failed).png   (1280x720)',
+    '  (Run Finished)',
+    '  │ ✖  login.cy.js                  00:09       41       40        1        -        - │',
+    '    ✖  1 of 1 failed (100%)',
+  ].join('\n');
+
+  // mix test with compile chatter and one failure.
+  const elixirRun = [
+    '==> myapp',
+    'Compiling 12 files (.ex)',
+    'Generated myapp app',
+    'Running ExUnit with seed: 1234, max_cases: 8',
+    '',
+    ...Array.from({ length: 30 }, () => '.'.repeat(60)),
+    '',
+    '  1) test greets (MyTest)',
+    '     test/my_test.exs:5',
+    '     Assertion with == failed',
+    '     code:  assert 1 == 2',
+    '     left:  1',
+    '     right: 2',
+    '',
+    'Finished in 0.5 seconds (0.1s async, 0.4s sync)',
+    '1801 tests, 1 failure',
+  ].join('\n');
+
   const curlVerbose = [
     '*   Trying 93.184.216.34:443...',
     '* Connected to api.example.com (93.184.216.34) port 443',
@@ -307,6 +362,9 @@ export function buildFixtures() {
     { name: 'Playwright test (60 pass, 1 fail)', raw: playwrightRun },
 
     { name: 'curl -v (429 response)', raw: curlVerbose },
+    { name: 'zig test (50 pass, 1 error)', raw: zigRun },
+    { name: 'cypress run (40 pass, 1 fail)', raw: cypressRun },
+    { name: 'mix test (1800 pass, 1 fail)', raw: elixirRun },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
     { name: 'GitHub Actions (runner metadata, failed step)', raw: actionsLog },
     { name: 'Bazel build/test (progress chatter, 1 failed target)', raw: bazelLog },

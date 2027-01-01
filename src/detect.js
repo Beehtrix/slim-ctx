@@ -70,6 +70,31 @@ export function detectFormat(text) {
     return 'curl-verbose';
   }
 
+  // Zig compiler diagnostics, `zig test` progress and `zig build` summaries.
+  if (
+    /^\S+\.zig:\d+:\d+: (?:error|note):/m.test(sample) ||
+    /^Build Summary: \d+\/\d+ steps? succeeded/m.test(sample) ||
+    (sample.match(/^(?:Test \[\d+\/\d+\] |\d+\/\d+ )\S.*?\.{3}\s?(?:OK|FAIL|SKIP)\b/gm) || []).length >= 2
+  ) {
+    return 'zig';
+  }
+
+  // Cypress `run`: banner sections and the `Running: spec.cy.js (1 of N)` header.
+  if (
+    /^\s*\((?:Run Starting|Run Finished)\)\s*$/m.test(sample) ||
+    /^\s*Running:\s+\S+\s+\(\d+ of \d+\)\s*$/m.test(sample)
+  ) {
+    return 'cypress';
+  }
+
+  // Elixir Mix compile chatter and ExUnit results.
+  if (
+    /^\d+ (?:doctests?, )?(?:\d+ properties, )?\d+ tests?, \d+ failures?/m.test(sample) ||
+    (/^Compiling \d+ files? \(\.ex\)/m.test(sample) && /^Generated \S+ app\s*$/m.test(sample))
+  ) {
+    return 'elixir';
+  }
+
   // The runner prefixes exported logs with UTC timestamps and workflow markers.
   // A timestamp alone would also match ordinary application logs.
   const actionMarker = /^##\[(?:group|endgroup|error|warning|notice|debug)\]/i;

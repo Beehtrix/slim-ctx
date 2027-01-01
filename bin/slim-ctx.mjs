@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { compressOutput, formatStatsLine, isValidTokenBudget } from '../src/compressor.js';
 import { runCommand } from '../src/runner.js';
+import { readTailFile } from '../src/tail.js';
+import { existsSync, statSync } from 'node:fs';
 import { startMcpServer } from '../src/mcp.js';
 import { runInstall, runUninstall } from '../src/installer.js';
 import { filterStatsByFormat, formatStatsCsv, formatStatsReport, loadStats, recordRun, resetStats } from '../src/stats.js';
@@ -86,6 +88,15 @@ function parseArgs(argv) {
       opts.maxTokens = Number(argv[i + 1]);
       i += 1;
       if (!isValidTokenBudget(opts.maxTokens)) throw new Error('--max-tokens requires a positive integer');
+    } else if (arg === '--file') {
+      if (argv[i + 1] === undefined) throw new Error('--file requires a path');
+      opts.file = argv[i + 1];
+      i += 1;
+    } else if (arg === '--tail-lines') {
+      const n = argv[i + 1];
+      i += 1;
+      if (!/^[1-9]\d*$/.test(n ?? '') || !Number.isSafeInteger(Number(n))) throw new Error('--tail-lines requires a positive integer');
+      opts.tailLines = Number(n);
     } else if (arg === '--context' && argv[i + 1]) {
       opts.contextLines = Math.max(0, Number(argv[i + 1]) || 2);
       i += 1;
@@ -137,9 +148,11 @@ Installer targets (--target):
   lmstudio, amazonq, skill, agy-skill
 
 Options:
-  -f, --format <fmt>   auto | pytest | cargo-test | js-test | playwright-test | curl-verbose | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | bazel | json-lines | generic
+  -f, --format <fmt>   auto | pytest | cargo-test | js-test | playwright-test | cypress | zig | elixir | curl-verbose | go-test | lint | unity-dotnet | roblox | git-diff | git-log | git-status | search | snapshot | build | docker-build | gh-actions | bazel | json-lines | generic
   --max-lines <n>      Soft line cap for generic fallback (default: 120)
   --max-tokens <n>     Soft token cap for output, preserving diagnostics and summaries
+  --file <path>        Compress a log file instead of a command or stdin (reads only the tail)
+  --tail-lines <n>     With --file: number of trailing lines to read (default: 4000)
   --context <n>        Unchanged lines kept around git diff hunks (default: 2)
   --no-stats           Omit the token-savings header line
   --json               Output structured JSON { format, output, stats }
@@ -271,7 +284,13 @@ async function main() {
   let rawOutput = '';
   let exitCode = null;
 
-  if (opts.command.length > 0) {
+  if (opts.file !== undefined) {
+    if (opts.command.length > 0) throw new Error('--file cannot be combined with a command');
+    if (!existsSync(opts.file) || !statSync(opts.file).isFile()) throw new Error(`--file: not a readable file: ${opts.file}`);
+    rawOutput = readTailFile(opts.file, opts.tailLines ?? 4000);
+  } else if (opts.tailLines !== undefined) {
+    throw new Error('--tail-lines requires --file');
+  } else if (opts.command.length > 0) {
     const run = await runCommand(opts.command);
     rawOutput = run.output;
     exitCode = run.exitCode;

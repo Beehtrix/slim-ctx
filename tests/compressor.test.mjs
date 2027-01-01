@@ -1018,3 +1018,213 @@ test('does not detect curl-verbose without request and response markers', () => 
   const raw = ['* bullet one', '* bullet two', '* bullet three'].join('\n');
   assert.notEqual(compressOutput(raw).format, 'curl-verbose');
 });
+
+test('folds passing zig test lines and build steps but keeps compiler errors, notes and the summary', () => {
+  const raw = [
+    ...Array.from({ length: 5 }, (_, i) => `Test [${i + 1}/6] test.case ${i}... OK`),
+    'Test [6/6] test.broken... FAIL (TestUnexpectedResult)',
+    "src/main.zig:10:5: error: expected type 'u32', found 'i32'",
+    '    const x: u32 = y;',
+    'src/main.zig:3:1: note: function declared here',
+    'Build Summary: 1/3 steps succeeded; 1 failed; 5/6 tests passed; 1 failed',
+    'test transitive failure',
+    '+- run test 5 passed 1 failed',
+    '   +- zig test Debug native success 1s',
+    '   +- zig test Debug native 1 errors',
+    'error: the following command exited with error code 1:',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'zig');
+  assert.match(output, /passing test and build step lines omitted/);
+  assert.doesNotMatch(output, /test\.case 2/);
+  for (const kept of [
+    'test.broken... FAIL',
+    'src/main.zig:10:5: error:',
+    'src/main.zig:3:1: note:',
+    'Build Summary: 1/3 steps succeeded',
+    '+- run test 5 passed 1 failed',
+    'zig test Debug native 1 errors',
+    'error: the following command exited with error code 1',
+  ]) {
+    assert.ok(output.includes(kept), `missing: ${kept}`);
+  }
+});
+
+test('an all-passing zig test run keeps its final line', () => {
+  const raw = [
+    ...Array.from({ length: 4 }, (_, i) => `${i + 1}/4 main.test.case ${i}...OK`),
+    'All 4 tests passed.',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'zig');
+  assert.match(output, /All 4 tests passed\./);
+  assert.doesNotMatch(output, /case 1\.\.\./);
+});
+
+test('does not detect zig for unrelated progress fractions', () => {
+  const raw = ['1/3 done...OK', 'misc line'].join('\n');
+  assert.notEqual(compressOutput(raw).format, 'zig');
+});
+
+test('folds Cypress banners and passing rows but keeps failures, screenshots and counts', () => {
+  const raw = [
+    '  (Run Starting)',
+    '  ┌────────────────────────┐',
+    '  │ Cypress:   13.6.0      │',
+    '  │ Browser:   Electron    │',
+    '  └────────────────────────┘',
+    '  Running:  login.cy.js                    (1 of 2)',
+    '  Login',
+    '    ✓ shows form (120ms)',
+    '    ✓ accepts input (80ms)',
+    '    1) fails on bad pw',
+    '  2 passing (2s)',
+    '  1 failing',
+    '  1) Login',
+    '       fails on bad pw:',
+    "     AssertionError: expected 'a' to equal 'b'",
+    '      at Context.eval (webpack:///./cypress/e2e/login.cy.js:12:0)',
+    '  (Screenshots)',
+    '  -  /app/cypress/screenshots/login.cy.js/fails (failed).png   (1280x720)',
+    '  (Run Finished)',
+    '  │ ✔  home.cy.js                  00:01        3        3        -        -        - │',
+    '  │ ✖  login.cy.js                 00:02        3        2        1        -        - │',
+    '    ✖  1 of 2 failed (50%)',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'cypress');
+  assert.doesNotMatch(output, /shows form/);
+  assert.doesNotMatch(output, /Electron/);
+  assert.doesNotMatch(output, /home\.cy\.js/);
+  for (const kept of [
+    'Running:  login.cy.js',
+    '1) fails on bad pw',
+    "AssertionError: expected 'a' to equal 'b'",
+    'login.cy.js:12:0',
+    '/app/cypress/screenshots/login.cy.js/fails (failed).png',
+    '2 passing (2s)',
+    '1 failing',
+    '✖  login.cy.js',
+    '1 of 2 failed (50%)',
+    'passing test and banner lines omitted',
+  ]) {
+    assert.ok(output.includes(kept), `missing: ${kept}`);
+  }
+});
+
+test('an all-passing Cypress run keeps the final summary', () => {
+  const raw = [
+    '  Running:  a.cy.js                    (1 of 1)',
+    '    ✓ works (10ms)',
+    '  1 passing (1s)',
+    '  (Run Finished)',
+    '  │ ✔  a.cy.js    00:01    1    1    -    -    - │',
+    '    ✔  All specs passed!    00:01    1    1    -    -    -',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'cypress');
+  assert.match(output, /1 passing \(1s\)/);
+  assert.match(output, /All specs passed!/);
+});
+
+test('does not detect cypress for a bare Running: line', () => {
+  assert.notEqual(compressOutput('Running: tests now\nok').format, 'cypress');
+});
+
+test('folds Elixir compile chatter and passing dots but keeps failures, warnings and the summary', () => {
+  const raw = [
+    '==> myapp',
+    'Compiling 3 files (.ex)',
+    'warning: variable "x" is unused',
+    '  lib/my_app.ex:3: MyApp.run/0',
+    'Generated myapp app',
+    'Running ExUnit with seed: 42, max_cases: 8',
+    '',
+    '..........',
+    '.....F....',
+    '..........',
+    '',
+    '  1) test greets (MyTest)',
+    '     test/my_test.exs:5',
+    '     Assertion with == failed',
+    '     code:  assert 1 == 2',
+    '     left:  1',
+    '     right: 2',
+    '     stacktrace:',
+    '       test/my_test.exs:6: (test)',
+    '',
+    'Finished in 0.03 seconds (0.01s async, 0.02s sync)',
+    '30 tests, 1 failure',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'elixir');
+  assert.doesNotMatch(output, /Compiling 3 files/);
+  assert.doesNotMatch(output, /^\.{10}$/m);
+  for (const kept of [
+    'warning: variable "x" is unused',
+    'lib/my_app.ex:3',
+    '.....F....',
+    '1) test greets (MyTest)',
+    'test/my_test.exs:5',
+    'left:  1',
+    'right: 2',
+    'test/my_test.exs:6: (test)',
+    '30 tests, 1 failure',
+  ]) {
+    assert.ok(output.includes(kept), `missing: ${kept}`);
+  }
+});
+
+test('an all-passing ExUnit run keeps the Finished and count lines', () => {
+  const raw = ['Compiling 1 file (.ex)', 'Generated app app', '....', '', 'Finished in 0.01 seconds', '4 tests, 0 failures'].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'elixir');
+  assert.match(output, /4 tests, 0 failures/);
+  assert.match(output, /Finished in 0\.01 seconds/);
+});
+
+test('does not detect elixir for a count-like line without ExUnit context', () => {
+  assert.notEqual(compressOutput('Compiling the report\nno tests here').format, 'elixir');
+});
+
+test('CLI --file reads only the requested tail of a log file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-file-'));
+  try {
+    const file = join(dir, 'app.log');
+    const lines = Array.from({ length: 300 }, (_, i) => `line ${i} ok`);
+    lines.push('ERROR: boom at app.js:9');
+    writeFileSync(file, lines.join('\n') + '\n');
+    const env = { ...process.env, SLIM_CTX_STATS_PATH: join(dir, 'stats.json') };
+    const json = JSON.parse(execFileSync(process.execPath, [BIN, '--json', '--file', file, '--tail-lines', '5'], { encoding: 'utf8', env }));
+    assert.match(json.output, /ERROR: boom at app\.js:9/);
+    assert.doesNotMatch(json.output, /line 10 ok/);
+    assert.ok(json.stats.rawLines <= 7);
+    const all = JSON.parse(execFileSync(process.execPath, [BIN, '--json', '--file', file], { encoding: 'utf8', env }));
+    assert.ok(all.stats.rawLines > 100);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI --file and --tail-lines reject invalid input with a non-zero exit', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'slim-ctx-file-bad-'));
+  try {
+    const file = join(dir, 'app.log');
+    writeFileSync(file, 'hello\n');
+    const env = { ...process.env, SLIM_CTX_STATS_PATH: join(dir, 'stats.json') };
+    const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env });
+    let r = run('--file', join(dir, 'missing.log'));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /--file: not a readable file/);
+    for (const bad of ['0', '-3', '2.5', 'abc']) {
+      r = run('--file', file, '--tail-lines', bad);
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, /--tail-lines requires a positive integer/);
+    }
+    r = run('--tail-lines', '5');
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /--tail-lines requires --file/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

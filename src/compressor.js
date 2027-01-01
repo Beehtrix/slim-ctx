@@ -391,6 +391,91 @@ function compressCurlVerbose(lines) {
   return out;
 }
 
+// `zig build` / `zig test`: fold passing test lines and successful build-step
+// tree rows. Compiler errors, notes, failing tests and summaries are kept.
+const ZIG_PASS_RE = /^(?:Test \[\d+\/\d+\] |\d+\/\d+ )\S.*?\.{3}\s?OK\s*$/;
+const ZIG_STEP_OK_RE = /^\s*(?:[+└├]-|[└├]─)\s.*\b(?:success|cached)\b(?!.*\b(?:fail|error))/i;
+
+function compressZig(lines) {
+  const out = [];
+  let omitted = 0;
+  const flush = () => {
+    if (omitted > 0) {
+      out.push(`... (${omitted} passing test and build step lines omitted)`);
+      omitted = 0;
+    }
+  };
+  for (const line of lines) {
+    if (ZIG_PASS_RE.test(line) || ZIG_STEP_OK_RE.test(line)) {
+      omitted += 1;
+      continue;
+    }
+    flush();
+    out.push(line);
+  }
+  flush();
+  return out;
+}
+
+// `cypress run`: fold decorative box borders, the Run Starting info box, passing
+// mocha-style `✓` rows and passing spec rows in the Run Finished table. Failing
+// tests, assertion errors, screenshot/video paths and result counts are kept.
+const CYPRESS_BORDER_RE = /^\s*(?:[┌└├╞╘╒][─═┬┴┼╪]*[┐┘┤╡╛╕]?|[─═]{10,})\s*$/;
+
+function compressCypress(lines) {
+  const out = [];
+  let omitted = 0;
+  let inStart = false;
+  const flush = () => {
+    if (omitted > 0) {
+      out.push(`... (${omitted} passing test and banner lines omitted)`);
+      omitted = 0;
+    }
+  };
+  for (const line of lines) {
+    if (/^\s*\(Run Starting\)\s*$/.test(line)) inStart = true;
+    else if (/^\s*Running:\s/.test(line)) inStart = false;
+    const isFolded =
+      CYPRESS_BORDER_RE.test(line) ||
+      (inStart && /^\s*│.*│\s*$/.test(line)) ||
+      /^\s+✓\s/.test(line) ||
+      /^\s*│\s+✔\s+\S+\.(?:cy|spec)\.\S+\s/.test(line);
+    if (isFolded) {
+      omitted += 1;
+      continue;
+    }
+    flush();
+    out.push(line);
+  }
+  flush();
+  return out;
+}
+
+// Elixir `mix compile` / `mix test`: fold compile chatter and all-pass dot rows.
+// Rows that contain F, * or other marks, failures, warnings and summaries stay.
+const ELIXIR_NOISE_RE = /^(?:Compiling \d+ files? \(\.ex\)|Generated \S+ app|==> \S+|Resolving Hex dependencies.*|Running ExUnit with seed:.*)\s*$/;
+
+function compressElixir(lines) {
+  const out = [];
+  let omitted = 0;
+  const flush = () => {
+    if (omitted > 0) {
+      out.push(`... (${omitted} compile and passing progress lines omitted)`);
+      omitted = 0;
+    }
+  };
+  for (const line of lines) {
+    if (ELIXIR_NOISE_RE.test(line) || /^\.+\s*$/.test(line)) {
+      omitted += 1;
+      continue;
+    }
+    flush();
+    out.push(line);
+  }
+  flush();
+  return out;
+}
+
 function compressGitDiff(lines, contextLines = 2) {
   const out = [];
   let hunkLines = [];
@@ -1234,6 +1319,15 @@ export function compressOutput(rawText, options = {}) {
       break;
     case 'curl-verbose':
       resultLines = compressCurlVerbose(rawLines);
+      break;
+    case 'zig':
+      resultLines = compressZig(rawLines);
+      break;
+    case 'cypress':
+      resultLines = compressCypress(rawLines);
+      break;
+    case 'elixir':
+      resultLines = compressElixir(rawLines);
       break;
     case 'git-diff':
       resultLines = compressGitDiff(rawLines, contextLines);

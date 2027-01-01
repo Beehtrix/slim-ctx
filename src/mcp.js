@@ -3,14 +3,14 @@
  * so Claude Code, Cursor, VS Code, and other MCP hosts can keep tool output lean.
  */
 
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import readline from 'node:readline';
 import { compressOutput, formatStatsLine, isValidTokenBudget } from './compressor.js';
 import { runCommand } from './runner.js';
+import { readTailFile } from './tail.js';
 import { formatStatsReport, loadStats, recordRun } from './stats.js';
 import { expandRaw } from './expand.js';
 
-const FORMATS = ['auto', 'pytest', 'cargo-test', 'js-test', 'playwright-test', 'curl-verbose', 'go-test', 'lint', 'unity-dotnet', 'roblox', 'git-diff', 'git-log', 'git-status', 'search', 'snapshot', 'build', 'docker-build', 'gh-actions', 'bazel', 'json-lines', 'generic'];
+const FORMATS = ['auto', 'pytest', 'cargo-test', 'js-test', 'playwright-test', 'cypress', 'zig', 'elixir', 'curl-verbose', 'go-test', 'lint', 'unity-dotnet', 'roblox', 'git-diff', 'git-log', 'git-status', 'search', 'snapshot', 'build', 'docker-build', 'gh-actions', 'bazel', 'json-lines', 'generic'];
 const MAX_RAW_ENTRIES = 5;
 const MAX_RAW_BYTES = 2 * 1024 * 1024;
 const MAX_EXPAND_LINES = 200;
@@ -29,32 +29,6 @@ function saveRawOutput(rawText, meta = {}) {
     rawHistory.delete(oldest);
   }
   return id;
-}
-
-function readTailFile(filePath, tailLines, maxBytes = MAX_RAW_BYTES) {
-  const fd = openSync(filePath, 'r');
-  try {
-    const { size } = fstatSync(fd);
-    const readLen = Math.min(size, maxBytes);
-    const start = Math.max(0, size - readLen);
-    const buf = Buffer.allocUnsafe(readLen);
-    let offset = 0;
-    while (offset < readLen) {
-      const n = readSync(fd, buf, offset, readLen - offset, start + offset);
-      if (n <= 0) break;
-      offset += n;
-    }
-    let text = buf.subarray(0, offset).toString('utf8');
-    if (start > 0) {
-      // Drop a potentially split leading line when seeking into the middle of a file.
-      const nl = text.indexOf('\n');
-      if (nl !== -1) text = text.slice(nl + 1);
-    }
-    const lines = text.split(/\r?\n/);
-    return lines.length > tailLines ? lines.slice(-tailLines).join('\n') : text;
-  } finally {
-    closeSync(fd);
-  }
 }
 
 function expandHint(res, rawId) {
