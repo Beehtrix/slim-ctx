@@ -752,3 +752,68 @@ test('GitHub Actions benchmark fixture reduces timestamp overhead while keeping 
   assert.match(result.output, /    at run \(src\/check\.js:42:7\)/);
   assert.match(result.output, /Job completed: failure/);
 });
+
+test('folds passing Playwright test runner lines and keeps failures, retries and the summary', () => {
+  const pass = Array.from({ length: 6 }, (_, i) => `  ✓  ${i + 1} [chromium] › tests/app.spec.ts:${i + 3}:5 › case ${i} (${i + 1}.2s)`);
+  const raw = [
+    'Running 9 tests using 2 workers',
+    '',
+    ...pass,
+    '  ✘  7 [chromium] › tests/app.spec.ts:40:5 › login fails (5.0s)',
+    '  ✓  8 [chromium] › tests/app.spec.ts:50:5 › flaky one (retry #1) (1.1s)',
+    '  -  9 [chromium] › tests/app.spec.ts:60:5 › skipped one',
+    '',
+    '  1) [chromium] › tests/app.spec.ts:40:5 › login fails ─────────────────',
+    '',
+    '    Error: expect(received).toBe(expected) // Object.is equality',
+    '',
+    '    Expected: "Welcome"',
+    '    Received: "Sign in"',
+    '',
+    '      at tests/app.spec.ts:42:31',
+    '',
+    '    Error Context: test-results/app-login-fails/error-context.md',
+    '',
+    '  1 failed',
+    '    [chromium] › tests/app.spec.ts:40:5 › login fails',
+    '  1 flaky',
+    '    [chromium] › tests/app.spec.ts:50:5 › flaky one',
+    '  1 skipped',
+    '  6 passed (12.3s)',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'playwright-test');
+  assert.match(output, /\.\.\. \(6 passing test lines omitted\)/);
+  assert.doesNotMatch(output, /case 3/);
+  for (const kept of [
+    '✘  7 [chromium] › tests/app.spec.ts:40:5 › login fails',
+    'flaky one (retry #1)',
+    'skipped one',
+    'Expected: "Welcome"',
+    'Received: "Sign in"',
+    'at tests/app.spec.ts:42:31',
+    'test-results/app-login-fails/error-context.md',
+    '1 failed',
+    '1 flaky',
+    '6 passed (12.3s)',
+  ]) {
+    assert.ok(output.includes(kept), `missing: ${kept}`);
+  }
+});
+
+test('folds Playwright line reporter progress and leaves an all-passing run summary', () => {
+  const raw = [
+    'Running 4 tests using 1 worker',
+    ...Array.from({ length: 4 }, (_, i) => `[${i + 1}/4] [firefox] › a.spec.ts:${i + 1}:1 › test ${i}`),
+    '  4 passed (3.0s)',
+  ].join('\n');
+  const { format, output } = compressOutput(raw);
+  assert.equal(format, 'playwright-test');
+  assert.match(output, /4 passing test lines omitted/);
+  assert.match(output, /4 passed \(3\.0s\)/);
+});
+
+test('does not treat ordinary check-marked output as a Playwright run', () => {
+  const raw = ['  ✓ works (12ms)', '  ✓ also works (3ms)', '  ✓ more (1ms)', 'Tests 3 passed'].join('\n');
+  assert.notEqual(compressOutput(raw).format, 'playwright-test');
+});

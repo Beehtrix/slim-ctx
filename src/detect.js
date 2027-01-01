@@ -51,6 +51,15 @@ export function detectFormat(text) {
     return 'docker-build';
   }
 
+  // Playwright test runner (list/line reporters). The banner or several
+  // numbered `›` result lines must be present so other `✓` output stays js-test.
+  if (
+    /^Running \d+ tests? using \d+ workers?\s*$/m.test(sample) ||
+    (sample.match(/^\s*(?:[✓✔✘×±-]\s+\d+\s|\[\d+\/\d+\]\s).*›/gm) || []).length >= 3
+  ) {
+    return 'playwright-test';
+  }
+
   // The runner prefixes exported logs with UTC timestamps and workflow markers.
   // A timestamp alone would also match ordinary application logs.
   const actionMarker = /^##\[(?:group|endgroup|error|warning|notice|debug)\]/i;

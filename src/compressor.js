@@ -295,6 +295,31 @@ function compressJsTest(lines) {
   return out;
 }
 
+// Playwright list/line reporter: `  ✓  1 [chromium] › a.spec.ts:3:5 › title (1.2s)`
+// and `[1/5] [chromium] › a.spec.ts:3:5 › title`. Only passes that needed no retry are folded.
+const PLAYWRIGHT_PASS_RE = /^\s*(?:[✓✔]\s+\d+\s.*›|\[\d+\/\d+\]\s.*›)/;
+
+function compressPlaywrightTest(lines) {
+  const out = [];
+  let omitted = 0;
+  const flush = () => {
+    if (omitted > 0) {
+      out.push(`... (${omitted} passing test lines omitted)`);
+      omitted = 0;
+    }
+  };
+  for (const line of lines) {
+    if (PLAYWRIGHT_PASS_RE.test(line) && !/\(retry #\d+\)/.test(line)) {
+      omitted += 1;
+      continue;
+    }
+    flush();
+    out.push(line);
+  }
+  flush();
+  return out;
+}
+
 function compressGitDiff(lines, contextLines = 2) {
   const out = [];
   let hunkLines = [];
@@ -1130,6 +1155,9 @@ export function compressOutput(rawText, options = {}) {
       break;
     case 'js-test':
       resultLines = compressJsTest(rawLines);
+      break;
+    case 'playwright-test':
+      resultLines = compressPlaywrightTest(rawLines);
       break;
     case 'git-diff':
       resultLines = compressGitDiff(rawLines, contextLines);

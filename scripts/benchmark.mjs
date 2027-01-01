@@ -225,6 +225,20 @@ export function buildFixtures() {
     'Job completed: failure',
   ].map((line, i) => `2026-12-29T06:24:13.${String(i).padStart(9, '0')}Z ${line}`).join('\n');
 
+  // Playwright list reporter with one failure.
+  const playwrightRun = [
+    'Running 62 tests using 4 workers',
+    ...Array.from({ length: 60 }, (_, i) => `  ✓  ${i + 1} [chromium] › tests/app.spec.ts:${i + 3}:5 › case ${i} (${(i % 9) + 1}.2s)`),
+    '  ✘  61 [chromium] › tests/app.spec.ts:300:5 › login fails (5.0s)',
+    '  1) [chromium] › tests/app.spec.ts:300:5 › login fails',
+    '    Error: expect(received).toBe(expected)',
+    '    Expected: "Welcome"',
+    '    Received: "Sign in"',
+    '      at tests/app.spec.ts:302:31',
+    '  1 failed',
+    '  61 passed (41.0s)',
+  ].join('\n');
+
   return [
     { name: 'pytest (120 pass, 1 fail)', raw: pytest },
     { name: 'cargo test (55 build, 140 pass, 1 fail)', raw: cargoTest },
@@ -246,6 +260,7 @@ export function buildFixtures() {
     },
 
     { name: 'Docker build (60 transfers)', raw: dockerBuild },
+    { name: 'Playwright test (60 pass, 1 fail)', raw: playwrightRun },
     { name: 'NDJSON logs (180 info, 1 warn, 1 err)', raw: jsonLogs },
     { name: 'GitHub Actions (runner metadata, failed step)', raw: actionsLog },
   ];
