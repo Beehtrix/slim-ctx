@@ -7,10 +7,29 @@
  *   - Local stats summary & cached update status
  */
 
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { getToolTargets, runInstall } from './installer.js';
 import { getStatsPath, loadStats } from './stats.js';
 import { getCachedUpdateInfo, getLocalVersionInfo } from './updater.js';
+import { getLastRunPath } from './expand.js';
+
+function inspectFile(path, { parseJson = false } = {}) {
+  try {
+    const bytes = statSync(path).size;
+    let parseStatus = null;
+    if (parseJson) {
+      try {
+        JSON.parse(readFileSync(path, 'utf8'));
+        parseStatus = 'ok';
+      } catch {
+        parseStatus = 'invalid';
+      }
+    }
+    return { path, exists: true, bytes, ...(parseJson ? { parseStatus } : {}) };
+  } catch {
+    return { path, exists: false, bytes: 0, ...(parseJson ? { parseStatus: 'missing' } : {}) };
+  }
+}
 
 function checkPathStatus({ env = process.env, platform = process.platform } = {}) {
   const pathVar = env.PATH || env.Path || '';
@@ -29,6 +48,9 @@ export function runDoctor({ envOpts = {} } = {}) {
   const update = getCachedUpdateInfo(local);
   const stats = loadStats();
   const pathStatus = checkPathStatus({ env, platform });
+  const statsPath = getStatsPath();
+  const statsFile = inspectFile(statsPath, { parseJson: true });
+  const lastRun = inspectFile(getLastRunPath());
 
   const targets = getToolTargets(envOpts);
   const dry = runInstall({ dryRun: true, envOpts });
@@ -43,10 +65,12 @@ export function runDoctor({ envOpts = {} } = {}) {
     shortSha: local.shortSha,
     update,
     stats: {
-      path: getStatsPath(),
+      path: statsPath,
       totalRuns: stats.totalRuns,
       totalSavedTokens: stats.totalSavedTokens,
+      parseStatus: statsFile.parseStatus,
     },
+    lastRun,
     pathIssues: pathStatus.issues,
     tools: dry.results.map((r) => ({
       id: r.id,
@@ -77,6 +101,9 @@ export function formatDoctorReport(report) {
   lines.push(
     `[stats]   ${report.stats.totalRuns.toLocaleString()} runs · ${report.stats.totalSavedTokens.toLocaleString()} tokens saved (${report.stats.path})`,
   );
+  const statsWarning = report.stats.parseStatus === 'invalid' ? ' [invalid JSON]' : '';
+  lines.push(`[last-run] ${report.lastRun.exists ? `${report.lastRun.bytes.toLocaleString()} bytes` : 'not found'} (${report.lastRun.path})`);
+  if (statsWarning) lines.push(`[warn]    Stats file contains invalid JSON${statsWarning}`);
   lines.push(`[hook]    Claude Code PreToolUse auto-wrap: ${report.claudeHook}`);
 
   if (report.pathIssues.length > 0) {
