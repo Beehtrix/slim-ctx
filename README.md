@@ -1,105 +1,102 @@
+<div align="center">
+
 # slim-ctx
 
-Cuts passing tests, progress bars, and filler out of command output so your AI coding agent only reads what matters — every error, file path, line number, and summary.
+**Keep the error. Drop the rest.**
 
-**[Try it live in your browser →](https://greatjack12.github.io/slim-ctx/)** · [Glama](https://glama.ai/mcp/servers/GreatJack12/slim-ctx) · Zero dependencies · Node 20+ · [MIT](./LICENSE)
+Cuts passing tests, progress bars, and repetitive filler from command output so your AI coding agent only reads what matters — every error, file path, line number, and summary.
 
-[![slim-ctx MCP server](https://glama.ai/mcp/servers/GreatJack12/slim-ctx/badge)](https://glama.ai/mcp/servers/GreatJack12/slim-ctx)
+[Live Playground](https://greatjack12.github.io/slim-ctx/) · [Releases](https://github.com/GreatJack12/slim-ctx/releases) · [Glama](https://glama.ai/mcp/servers/GreatJack12/slim-ctx) · [Contributing](./CONTRIBUTING.md)
 
-![Before and after comparison showing slim-ctx cutting noisy pytest output from 2,254 tokens to 201 tokens while keeping the failure](./assets/side-by-side.jpg)
+[![Release](https://img.shields.io/github/v/release/GreatJack12/slim-ctx?style=flat-square&color=22c55e)](https://github.com/GreatJack12/slim-ctx/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/GreatJack12/slim-ctx/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/GreatJack12/slim-ctx/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
+[![Node 20+](https://img.shields.io/badge/node-%E2%89%A520-339933?style=flat-square)](https://nodejs.org/)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-0-18181b?style=flat-square)](./package.json)
+[![Glama](https://glama.ai/mcp/servers/GreatJack12/slim-ctx/badge)](https://glama.ai/mcp/servers/GreatJack12/slim-ctx)
+
+</div>
+
+<p align="center">
+  <img src="./assets/side-by-side.svg" alt="Before and after comparison showing slim-ctx cutting noisy pytest output from 2,254 tokens to 201 tokens while keeping the failure" width="100%" />
+</p>
+
+## Why slim-ctx
+
+- **Zero dependencies, local-only** — pure Node 20+ ESM with no external runtime packages and no telemetry.
+- **Exact failure preservation** — keeps every error, warning, stack frame header, file path, line number, exit code, and summary.
+- **Never loses omitted context** — buffers raw output so you or your agent can inspect any skipped line with `slim-ctx expand` or MCP `expand_output`.
+
+*(Measured live on `slim-ctx`'s own `npm test` run: `444 → 43 tokens (-90.3%)`, exit `0`.)*
 
 ## Quick start
 
-**1. Add to your AI tool** (auto-detects 18 tools: Claude Code, Claude Desktop, Cursor, Codex CLI, Gemini CLI, Antigravity, Copilot CLI, VS Code, Windsurf, OpenCode, Cline, Roo Code, Zed, LM Studio, Amazon Q):
+### 1. Connect your AI tool
+
+Auto-detects and configures 18 tools (Claude Code, Claude Desktop, Cursor, Codex CLI, Gemini CLI, Antigravity, Copilot CLI, VS Code, Windsurf, OpenCode, Cline, Roo Code, Zed, LM Studio, Amazon Q):
 
 ```bash
 npx github:GreatJack12/slim-ctx init
 ```
 
-Restart your AI app afterward. This backs up any existing config to `.bak` and keeps your other MCP servers.
+Restart your AI app afterward. Existing configs are backed up to `.bak`, and other MCP servers are left untouched.
 
-**2. Use from any terminal folder** *(optional)*:
+### 2. Use from any terminal *(optional)*
 
 ```bash
 npm install -g github:GreatJack12/slim-ctx
 ```
 
 ```bash
-slim-ctx -- npm test       # wrap any command (keeps exit code; add --raw to skip)
-slim-ctx stats --since 7 --json  # today and six previous UTC days, using daily counters recorded since upgrade
-slim-ctx stats             # view local token savings (no telemetry)
-slim-ctx expand --query <text>  # inspect omitted lines from the last run (or --lines 10-40)
-slim-ctx doctor            # check detected AI tools, PATH, hook & updates
-slim-ctx update            # check GitHub and update to the latest commit
+slim-ctx -- npm test                 # wrap any command (keeps exit code; --raw to skip)
+docker logs api --tail 500 | slim-ctx  # compress piped stdout/stderr
+slim-ctx --file Editor.log             # compress only the tail of a large log file
+slim-ctx expand --query "Error"        # inspect omitted lines from the last run (or --lines 10-40)
+slim-ctx stats --since 7               # view local token savings (supports --json, --csv, --format)
+slim-ctx doctor                        # check detected AI tools, PATH, hook & updates
+slim-ctx update                        # check GitHub and update to the latest commit
 ```
-
-You can also pipe straight into it: `docker logs api --tail 500 | slim-ctx`.
-
-## Shell tab completion
-
-The CLI can print a static completion script for Bash, Zsh, Fish or PowerShell.
-Run the line for your shell to enable completions for this session:
-
-```bash
-# Bash
-source <(slim-ctx completions bash)
-
-# Zsh (after compinit)
-source <(slim-ctx completions zsh)
-```
-
-```fish
-slim-ctx completions fish | source
-```
-
-```powershell
-slim-ctx completions pwsh > slim-ctx-completions.ps1
-. ./slim-ctx-completions.ps1
-```
-
-To keep completions across sessions, save the script and source it from your
-shell's startup configuration. Generation only prints the script; it does not
-edit your shell configuration or run the command being completed.
-
-## Redacting credentials
-
-Run `slim-ctx --redact -- npm test` or pipe logs into `slim-ctx --redact`. Set `redact: true` in the options to `compressOutput` or the arguments to the MCP tools `run_slim`, `compress_text` and `compress_file`. The default is off.
-
-Filtering strips ANSI styling and replaces common bearer tokens, GitHub tokens, `sk-` keys, AWS `AKIA` access key IDs and `password=`, `secret=` or `api_key=` values with `[REDACTED]`. This happens before compression and before saving to `last-run.txt` or the MCP history. It also applies with `--raw`.
-
-This is best-effort filtering. Short or unfamiliar keys, encoded secrets and multiline values may remain. It does not rewrite source files, command arguments passed to the shell or earlier history. Inspect sensitive logs before sharing them.
 
 ## Supported outputs
 
-`pytest` · Python tracebacks (`python-traceback`) · `cargo test` · `vitest` · `jest` · `node --test` · Playwright test runner · Cypress · `zig build` / `zig test` · Elixir `mix` / ExUnit · `curl -v` · `go test` · `tsc` · `eslint` · `ruff` · `unity` / `dotnet` · `roblox` · `git log` · `git diff` · `git status` · `git clone/fetch/push --progress` · `rg`/`grep` · Playwright snapshots · build logs · Docker build logs · GitHub Actions logs (`gh-actions`) · Bazel build/test logs (`bazel`) · webpack and esbuild output (`bundler`) · k6 and wrk load tests (`load-test`) · dbt run and test (`dbt`) · Terraform/OpenTofu plans (`terraform`) · Semgrep/Bandit (`security-scan`) · NDJSON logs · timestamped logs
+| Category | Formats |
+| --- | --- |
+| **Test runners** | `pytest` · `cargo-test` · `js-test` (`vitest`, `jest`, `node --test`, Bun, Deno) · `playwright-test` · `cypress` · `go-test` · `elixir` (ExUnit) |
+| **Builds & bundlers** | `build` (Gradle, Maven, package installs) · `bundler` (webpack, esbuild) · `zig` · `unity-dotnet` · `bazel` · `docker-build` |
+| **Infrastructure & CI** | `terraform` (Terraform & OpenTofu plans) · `gh-actions` (GitHub Actions) · `dbt` (`dbt run` / `dbt test`) · `load-test` (`k6`, `wrk`) |
+| **Git & code** | `git-diff` · `git-log` · `git-status` · `git-transfer` (`clone`/`fetch`/`push --progress`) · `search` (`rg`/`grep`) · `lint` (`tsc`, `eslint`, `ruff`, Prettier, Biome) |
+| **Logs, traces & UI** | `python-traceback` (folds 4+ `site-packages`/`dist-packages` frames) · `json-lines` (NDJSON) · `roblox` · `snapshot` (Playwright accessibility) · `curl-verbose` · `security-scan` (Semgrep, Bandit) · `generic` |
 
-In Python tracebacks, runs of four or more consecutive `site-packages` or `dist-packages` frames keep the first and last calls in full, summarizing the middle calls on one line.
+- **Terraform / OpenTofu** folds pre-plan refresh/read status and simple unchanged scalar attributes while keeping every resource action, sensitive notice, and diagnostic — even under `--max-tokens` or `--quiet-on-pass`.
+- **GitHub Actions** strips transport timestamps and folds only recognized clean runner metadata; custom, incomplete, nested, and diagnostic groups remain readable.
+- **Git transfer** folds numeric object progress while retaining final phase summaries, remote messages, rejected refs, and diagnostics.
+- **Python tracebacks** collapse runs of 4+ consecutive `site-packages` or `dist-packages` frames into one line while keeping the first and last calls in full.
 
-Git transfer compression folds numeric object progress while retaining final phase summaries, remote messages, rejected refs and diagnostics.
-
-Terraform/OpenTofu plan compression folds known refresh/read status and simple unchanged attributes in in-place updates. Resource actions, sensitive notices, and diagnostics remain intact even with a token budget or quiet-on-pass option.
-
-GitHub Actions compression strips transport timestamps and folds only recognized clean runner metadata; custom, incomplete, nested and diagnostic groups remain readable.
-
-*(Measured live on `slim-ctx`'s own `npm test` run: `444 → 43 tokens (-90.3%)`, exit `0`.)*
-
-<details>
-<summary>Installer options &amp; uninstall</summary>
+## Controls & safety
 
 ```bash
-npx github:GreatJack12/slim-ctx init --dry-run                     # preview edits first
-npx github:GreatJack12/slim-ctx init --target claude-code,skill    # pick specific targets
-npx github:GreatJack12/slim-ctx init --target claude-hook          # auto-wrap noisy Bash calls in Claude Code
-npx github:GreatJack12/slim-ctx uninstall                          # remove from AI configs
+slim-ctx --redact -- npm test                  # mask common tokens/keys before compression & storage
+slim-ctx --keep-pattern "AUDIT" -- app         # always preserve raw lines matching regex (repeatable)
+slim-ctx --drop-pattern "^GET /healthz" -- app # strip noisy lines except errors & keep-patterns
+slim-ctx --max-tokens 500 -- npm test          # soft token cap (~4 chars/tok); diagnostics take priority
+slim-ctx --timeout 300000 -- npm test          # wrapped command timeout in ms (0 disables; exit 124)
+slim-ctx --stats-only -- npm test              # print only the savings line (or JSON without output)
 ```
 
-Available `--target` values: `claude-code`, `claude-hook`, `claude-desktop`, `cursor`, `codex`, `gemini`, `antigravity`, `copilot`, `vscode`, `vscode-user`, `windsurf`, `opencode`, `cline`, `roo-code`, `zed`, `lmstudio`, `amazonq`, `skill`, `agy-skill`.
-</details>
+> **Note on `--redact`:** Opt-in best-effort filtering (also available via `redact: true` in `compressOutput()` and MCP tools). Strips ANSI styling and masks common bearer tokens, GitHub tokens, `sk-` keys, AWS `AKIA` access key IDs, and `password=`, `secret=`, or `api_key=` values before compression, `--raw` output, and `last-run.txt` / MCP history. Short, unfamiliar, encoded, or multiline secrets may remain — inspect sensitive logs before sharing.
+
+## MCP server
+
+| Tool | Description |
+| --- | --- |
+| `run_slim` | Run a shell command and return compressed output (supports `cwd`, `format`, `redact`, `maxLines`, `maxTokens`, `timeoutMs`). |
+| `compress_text` | Compress already-captured logs, diffs, or stack traces without running a command. |
+| `compress_file` | Read and compress only the trailing lines of a large log file (e.g. Unity `Editor.log`, Roblox logs). |
+| `expand_output` | Search or slice omitted lines from the last 5 buffered runs; `listRuns: true` lists IDs, sizes, and labels without raw text. |
+| `get_savings` | Return aggregate local token-savings totals. |
 
 <details>
-<summary>MCP tools &amp; manual config (if you skip <code>init</code>)</summary>
-
-Tools exposed by the MCP server: `run_slim` (accepts an optional positive-integer `timeoutMs` override in milliseconds), `compress_text`, `compress_file` (reads only the trailing chunk of large log files like Unity `Editor.log` or `%LOCALAPPDATA%\Roblox\logs\*.log` without loading the whole file into memory), `expand_output` (searches or slices omitted lines from the last 5 buffered runs; `listRuns: true` lists their ids, sizes and labels without raw text), and `get_savings`.
+<summary>Manual MCP config &amp; disabling shell execution</summary>
 
 ```json
 {
@@ -112,13 +109,22 @@ Tools exposed by the MCP server: `run_slim` (accepts an optional positive-intege
 }
 ```
 
-To disable shell commands over MCP, add `"env": { "SLIM_CTX_DISABLE_RUN": "1" }` alongside
-`"args"` in the server configuration and restart the server. This hides `run_slim` from
-`tools/list` and rejects direct calls, including calls from clients with a cached tool list.
-The other four tools remain available, including file reads through `compress_file`.
-Leave the variable unset to keep command execution enabled.
+To disable shell commands over MCP, add `"env": { "SLIM_CTX_DISABLE_RUN": "1" }` alongside `"args"` and restart your MCP host. This hides `run_slim` from `tools/list` and rejects direct calls while keeping the other four tools available.
 
 Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
+</details>
+
+<details>
+<summary>Installer options &amp; uninstall</summary>
+
+```bash
+npx github:GreatJack12/slim-ctx init --dry-run                  # preview edits first
+npx github:GreatJack12/slim-ctx init --target claude-code,skill # pick specific targets
+npx github:GreatJack12/slim-ctx init --target claude-hook       # auto-wrap noisy Bash calls in Claude Code
+npx github:GreatJack12/slim-ctx uninstall                       # remove from AI configs
+```
+
+Available `--target` values: `claude-code`, `claude-hook`, `claude-desktop`, `cursor`, `codex`, `gemini`, `antigravity`, `copilot`, `vscode`, `vscode-user`, `windsurf`, `opencode`, `cline`, `roo-code`, `zed`, `lmstudio`, `amazonq`, `skill`, `agy-skill`.
 </details>
 
 <details>
@@ -139,11 +145,12 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 --json               Output structured JSON { format, output, stats, exitCode }
 --redact             Mask common secrets before compression and storage
 --raw                Pass output through uncompressed
---since <days>       Show stats for the last N UTC days including today. Older lifetime totals have no daily history.
---format <fmt>       With stats, show totals and daily buckets for one output format.
---csv                With stats, export daily buckets as date,runs,rawTokens,compressedTokens,savedTokens.
+--quiet-on-pass      Keep only the concise summary when a clean command passes
+--since <days>       Show stats for the last N UTC days including today (with slim-ctx stats)
+--csv                Export daily stats buckets as CSV (with slim-ctx stats)
 --reset              Clear saved local stats (with slim-ctx stats)
 --query <text>       With expand: search the last raw output (2 lines of context)
+--regex              With expand: treat --query as a regular expression
 --lines <a>-<b>      With expand: show raw lines a-b (max 200 per call)
 --check              Check for updates without applying them
 --hook               Claude Code PreToolUse Bash auto-wrap hook
@@ -151,20 +158,34 @@ Or copy [`SKILL.md`](./SKILL.md) to `.claude/skills/slim-ctx/SKILL.md`.
 ```
 </details>
 
-Use `slim-ctx --timeout 300000 -- npm test` to allow five minutes for a test run.
-The timeout must be a whole number from 0 to 2147483647 milliseconds. A timeout
-returns exit code 124. Use `--timeout 0` to disable the timer.
+<details>
+<summary>Shell tab completion (Bash, Zsh, Fish, PowerShell)</summary>
 
-Use `slim-ctx --max-tokens 500 -- npm test` to limit the compressed body to about
-500 tokens (estimated at four characters per token). The stats header stays
-outside the budget. Diagnostics and summaries take priority and can exceed a
-small cap. Omit the flag to keep the default output. The same positive integer
-option is available as `maxTokens` in `compressOutput()`, `run_slim`, `compress_text`,
-and `compress_file`.
+Generation only prints the script; it never edits your shell config or runs commands.
+
+```bash
+# Bash
+source <(slim-ctx completions bash)
+
+# Zsh (after compinit)
+source <(slim-ctx completions zsh)
+```
+
+```fish
+slim-ctx completions fish | source
+```
+
+```powershell
+slim-ctx completions pwsh > slim-ctx-completions.ps1
+. ./slim-ctx-completions.ps1
+```
+</details>
 
 ## Development
 
 ```bash
-npm test
-npm run bench
+npm test      # run all 132 unit & CLI tests (Node 20+)
+npm run bench # regenerate benchmark summary across fixtures
 ```
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md), [SECURITY.md](./SECURITY.md), [ACCESSIBILITY.md](./ACCESSIBILITY.md), and [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md). Licensed under [MIT](./LICENSE).
