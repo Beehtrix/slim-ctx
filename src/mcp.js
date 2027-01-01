@@ -4,7 +4,7 @@
  */
 
 import readline from 'node:readline';
-import { compressOutput, formatStatsLine, isValidTokenBudget } from './compressor.js';
+import { compressOutput, redactSecrets, formatStatsLine, isValidTokenBudget } from './compressor.js';
 import { runCommand } from './runner.js';
 import { readTailFile } from './tail.js';
 import { formatStatsReport, loadStats, recordRun } from './stats.js';
@@ -42,6 +42,11 @@ const FORMAT_OPT = {
   description: 'Optional output format override (defaults to auto-detection).',
 };
 
+const REDACT_OPT = {
+  type: 'boolean',
+  description: 'Mask common credentials before compression and history storage (default false).',
+};
+
 const MAX_LINES_OPT = {
   type: 'integer',
   minimum: 1,
@@ -73,6 +78,7 @@ const TOOLS = [
         command: { type: 'string', description: 'Shell command to run (e.g. "npm test", "pytest", "git log -n 30").' },
         cwd: { type: 'string', description: 'Optional working directory in which to run the command.' },
         format: FORMAT_OPT,
+        redact: REDACT_OPT,
         maxLines: MAX_LINES_OPT,
         maxTokens: TOKEN_BUDGET,
         timeoutMs: { type: 'integer', minimum: 1, description: 'Optional command timeout in milliseconds (default 120000).' },
@@ -96,6 +102,7 @@ const TOOLS = [
       properties: {
         text: { type: 'string', description: 'Raw text, log output, diff, or stack trace to compress.' },
         format: FORMAT_OPT,
+        redact: REDACT_OPT,
         maxLines: MAX_LINES_OPT,
         maxTokens: TOKEN_BUDGET,
       },
@@ -120,6 +127,7 @@ const TOOLS = [
         path: { type: 'string', description: 'Path to the log or text file to compress.' },
         tailLines: { type: 'integer', minimum: 1, description: 'Optional number of trailing lines to read (default 4000).' },
         format: FORMAT_OPT,
+        redact: REDACT_OPT,
         maxLines: MAX_LINES_OPT,
         maxTokens: TOKEN_BUDGET,
       },
@@ -200,6 +208,7 @@ export async function handleRpcMessage(msg) {
   if (method === 'tools/call') {
     const name = params?.name;
     const args = params?.arguments || {};
+    const protect = args.redact === true ? redactSecrets : (text) => text;
     const options = { format: args.format, maxLines: args.maxLines, maxTokens: args.maxTokens };
     if (['run_slim', 'compress_text', 'compress_file'].includes(name) &&
         args.maxTokens !== undefined && !isValidTokenBudget(args.maxTokens)) {
@@ -225,8 +234,9 @@ export async function handleRpcMessage(msg) {
         };
       }
       const run = await runCommand([args.command], { cwd: args.cwd, timeoutMs: args.timeoutMs });
-      const res = compressOutput(run.output, options);
-      const rawId = saveRawOutput(run.output, { command: args.command });
+      const output = protect(run.output);
+      const res = compressOutput(output, options);
+      const rawId = saveRawOutput(output, { command: protect(args.command) });
       recordRun(res);
       return {
         jsonrpc: '2.0',
@@ -239,7 +249,7 @@ export async function handleRpcMessage(msg) {
     }
 
     if (name === 'compress_text') {
-      const rawText = String(args.text ?? '');
+      const rawText = protect(String(args.text ?? ''));
       const res = compressOutput(rawText, options);
       const rawId = saveRawOutput(rawText, { format: res.format });
       recordRun(res);
@@ -263,16 +273,16 @@ export async function handleRpcMessage(msg) {
       const tailLines = Number.isFinite(args.tailLines) && args.tailLines > 0 ? Math.floor(args.tailLines) : 4000;
       let slice;
       try {
-        slice = readTailFile(args.path, tailLines);
+        slice = protect(readTailFile(args.path, tailLines));
       } catch (err) {
         return {
           jsonrpc: '2.0',
           id,
-          result: { isError: true, content: [{ type: 'text', text: `Could not read file: ${err.message}` }] },
+          result: { isError: true, content: [{ type: 'text', text: `Could not read file: ${protect(err.message)}` }] },
         };
       }
       const res = compressOutput(slice, options);
-      const rawId = saveRawOutput(slice, { path: args.path });
+      const rawId = saveRawOutput(slice, { path: protect(args.path) });
       recordRun(res);
       return {
         jsonrpc: '2.0',
